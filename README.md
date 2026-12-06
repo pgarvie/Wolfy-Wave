@@ -1,9 +1,9 @@
-# Wolfy Wave — PLEXIS Labs (v0.1.0, jalon M1)
+# Wolfy Wave — PLEXIS Labs (v0.2.0, jalon M2)
 
 Synthétiseur polyphonique **VA + wavetable à 4 sources** (cible v1.0) ; hérité du moteur de Monty, synthé virtuel analogique à **4 oscillateurs** (VST3 Windows + Standalone), JUCE 8.0.4 + CMake.
 Dérivé de Monty v1.0.0 (lui-même dérivé de BOB v1.0.0) : moteur DSP en en-têtes C++ purs (`Source/dsp`, espace de noms `plexis`), testable sans JUCE.
 
-**Statut : M1 (fork de Monty v1.0.0, renommage, compilation).** Comportement identique à Monty ; le moteur wavetable arrive aux jalons M2–M4.
+**Statut : M2 (interface de source, registre, paramètres génériques, état versionné).** Le son est identique à Monty (vérifié bit à bit) ; la wavetable arrive aux jalons M3–M4.
 Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 
 ## Construction
@@ -22,8 +22,15 @@ Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 - **Panneau de jeu** : molettes Pitch et Mod, GLIDE, RELEASE, clavier do2–do7. 21 préréglages d'usine.
 - Fenêtre redimensionnable (échelle mémorisée).
 
+## Architecture des sources (M2)
+- `dsp/ISource.h` : interface (`prepare`, `reset`, `noteOn`, `noteOff`, `render(bloc)`, `getParamDescriptors`) ; état propre à chaque voix et unisson ; entrées par échantillon (incrément de phase, paramètres, SYNC) ; canal de modulation audio réservé (non exposé).
+- `dsp/SourceTypes.h` : registre des types (Analog, Wavetable ; Fm / Sample / Additive / Physical réservés), descripteurs P1–P8 (nom, plage, unité, affichage), `SourceSettings` (type + P1–P8 + bloc de données), compteurs 2/2/3 et routage « tout en parallèle » en placemark.
+- `dsp/AnalogSource.h` : moteur VA de Monty derrière l'interface (P1 = forme, P2 = SHAPE). `dsp/OscSource.h` : emplacement de source d'une rangée (type réservé = silence).
+- `Voice::render` : trois passes par blocs (contrôle, sources dans l'ordre de dépendance OSC 4 → 1 → 2 → 3, mélange/filtre/VCA). Sortie identique bit à bit à Monty sur 48 patchs, tailles de bloc hôte indépendantes.
+- Plugin : paramètres `src1Type`..`src4Type` (VA / WAVETABLE ; WAVETABLE muet jusqu'à M3), état `stateVersion = 2` avec `migrateState`.
+
 ## Identité du plugin
-PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 1`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
+PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 2`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
 
 ## Feuille de route (non implémentée, mais non bloquée)
 `Source/dsp/OscSource.h` est la jonction de sources interchangeables (`OscSourceKind::Analog` pour l'instant) : wavetable, PCM puis FM s'y brancheront par oscillateur. Séquenceur / arpégiateur : phase 2.

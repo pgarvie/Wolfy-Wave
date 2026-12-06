@@ -133,6 +133,16 @@ void WolfyWaveProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
+// Migration de l'état sauvegardé vers kStateVersion : une étape par version, appliquées dans l'ordre.
+// Les paramètres absents d'un ancien état prennent leur valeur par défaut (replaceState).
+static void migrateState (juce::ValueTree& vt, int fromVersion)
+{
+    // 1 -> 2 : ajout de srcNType (défaut VA = comportement de Monty) : rien à convertir.
+    // (les prochaines étapes — M3 : table wavetable, M5 : matrice de modulation — s'ajoutent ici)
+    juce::ignoreUnused (fromVersion);
+    vt.setProperty ("stateVersion", kStateVersion, nullptr);
+}
+
 void WolfyWaveProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
@@ -140,8 +150,7 @@ void WolfyWaveProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto vt = juce::ValueTree::fromXml (*xml);
             currentProgram = vt.getProperty ("program", 0);
-            // stateVersion : lu pour les migrations à venir (M2+) ; la v1 n'a rien à convertir.
-            [[maybe_unused]] const int loadedVersion = vt.getProperty ("stateVersion", 1);
+            migrateState (vt, (int) vt.getProperty ("stateVersion", 1));
             apvts.replaceState (vt);
 
             for (auto* prm : getParameters())

@@ -1,38 +1,51 @@
 // =============================================================================
 //  PLEXIS Labs — Wolfy Wave
-//  OscSource.h : source d'un oscillateur = module interchangeable.
+//  OscSource.h : emplacement de source d'une rangée d'oscillateur (voix × unisson × rangée).
 //
-//  Phase 1 : une seule source, « Analog » (PolyBLEP). La feuille de route prévoit
-//  des sources wavetable, PCM (échantillons) puis FM (à la manière de Reality) :
-//  chacune s'ajoutera ici comme une valeur de OscSourceKind et un cas dans process(),
-//  sans toucher à la voix (SYNC, RING, X-MOD, unisson, dérive, mélangeur restent communs).
-//  Contrat d'une source : produire un échantillon dans [-1, 1] à partir d'un incrément
-//  de phase, signaler le bouclage (pour SYNC) et accepter une remise de phase (hardSync).
+//  Il contient une instance de chaque type de source implémenté — pré-allouées, aucune
+//  allocation sur le fil audio — et délègue à celle que choisit SourceSettings::type.
+//  Un type réservé (non implémenté) ne produit que du silence.
+//  Pour ajouter un type (M3 : Wavetable) : un membre, un cas dans active(), et l'entrée
+//  « implemented = true » du registre (SourceTypes.h). La voix n'a pas à changer.
 // =============================================================================
 #pragma once
-#include "Oscillator.h"
+#include "AnalogSource.h"
 
 namespace plexis
 {
-enum class OscSourceKind : int { Analog = 0 /*, Wavetable, Pcm, Fm*/ };
-
 class OscSource
 {
 public:
-    void reset (double startPhase = 0.0)                      { analog.reset (startPhase); }
-    void hardSync (double fractionAfterWrap, double incr)     { analog.hardSync (fractionAfterWrap, incr); }
+    void prepare (double sampleRate) { sr = sampleRate; analog.prepare (sampleRate); }
 
-    inline float process (OscSourceKind kind, Waveform w, float shape, double incr, bool& wrapped, double& wrapFrac)
+    // Choix du type (appelé à chaque bloc ; ne fait rien si le type est inchangé)
+    void select (SourceType t)
     {
-        switch (kind)
-        {
-            case OscSourceKind::Analog:
-            default:
-                return analog.process (w, shape, incr, wrapped, wrapFrac);
-        }
+        if (t == type) return;
+        type = t;
+        if (ISource* s = active()) s->reset (0.0);
     }
 
+    void noteOn (const NoteOnInfo& info) { if (ISource* s = active()) s->noteOn (info); }
+    void noteOff()                       { if (ISource* s = active()) s->noteOff(); }
+
+    void render (const SourceRenderIO& io)
+    {
+        if (ISource* s = active()) s->render (io);
+        else std::fill (io.out, io.out + io.n, 0.0f);     // type réservé : silence
+    }
+
+    SourceType getType() const { return type; }
+
 private:
-    Oscillator analog;
+    ISource* active()
+    {
+        if (type == SourceType::Analog) return &analog;
+        return nullptr;          // Wavetable (M3), Fm, Sample, Additive, Physical : réservés
+    }
+
+    double sr = 44100.0;
+    SourceType type = SourceType::Analog;
+    AnalogSource analog;
 };
 } // namespace plexis

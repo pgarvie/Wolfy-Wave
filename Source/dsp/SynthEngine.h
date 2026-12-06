@@ -12,6 +12,7 @@
 #include "Effects.h"
 #include <array>
 #include <vector>
+#include <memory>
 
 namespace plexis
 {
@@ -20,6 +21,7 @@ class SynthEngine
 public:
     static constexpr int   kOversample   = 2;
     static constexpr int   kMaxChunk     = 256;    // taille de sous-bloc à la fréquence de l'hôte
+    static_assert (kMaxChunk * kOversample <= VoiceScratch::kBlock, "VoiceScratch trop petit pour un sous-bloc");
     static constexpr float kInternalGain = 0.5f;   // marge avant l'étage de sortie
     static constexpr float kLimiterCeiling = 0.98f;
     static constexpr float kTuneToneLevel  = 0.35f;
@@ -113,7 +115,7 @@ public:
             std::fill (osR.begin(), osR.begin() + n2, 0.0f);
             for (auto& v : voices)
             {
-                v.render (osL.data(), osR.data(), n2, params, mods);
+                v.render (osL.data(), osR.data(), n2, params, mods, *scratch);
                 mixerPeak = std::max (mixerPeak, v.consumeMixPeak());
             }
             // marge interne puis DISTORTION, dans le domaine suréchantillonné
@@ -257,6 +259,7 @@ private:
     uint64_t stamp = 0;
     double globalLfoPhase = 0.0, globalLfo2Phase = 0.0;
     std::vector<float> osL, osR;
+    std::unique_ptr<VoiceScratch> scratch = std::make_unique<VoiceScratch>();   // tampons du rendu par blocs (partagés par les voix)
     HalfbandDecimator decL, decR;
     Distortion dist;
     Chorus chorus;

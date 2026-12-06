@@ -6,7 +6,7 @@
 #pragma once
 #include "DspCommon.h"
 #include "Oscillator.h"
-#include "OscSource.h"
+#include "SourceTypes.h"
 #include "Filters.h"
 #include "Envelope.h"
 #include "Lfo.h"
@@ -32,14 +32,19 @@ inline float rangeSemitones (int idx)
 
 struct OscSettings
 {
-    OscSourceKind source = OscSourceKind::Analog;   // module de source (phase 1 : analogique seulement)
-    Waveform wave  = Waveform::Saw;
+    // Source générique : type + P1..P8 (+ bloc de données). Pour une source Analog : P1 = forme d'onde, P2 = SHAPE.
+    SourceSettings src;
     int      range = kRange8;   // 0..5 (LO, 32', 16', 8', 4', 2')
     float    freq  = 0.0f;      // demi-tons, ±7 (OSC 2-4 ; OSC 1 = référence d'accord)
-    float    shape = 0.0f;      // 0..1
     float    level = 0.8f;      // 0..1 (potentiomètre du mélangeur, courbe quadratique)
     bool     on    = true;      // interrupteur ON de la rangée
-    bool     pwm   = false;     // interrupteur PWM : SHAPE de cette rangée reçoit la modulation PWM · SHAPE MOD
+    bool     pwm   = false;     // interrupteur PWM : le paramètre « shape » du type (SourceTypeInfo::pwmParam) reçoit la modulation PWM · SHAPE MOD
+
+    // Accès commodes pour une source Analog (VA)
+    Waveform wave() const              { return (Waveform) (int) std::lround (src.p[AnalogParam::Waveform]); }
+    void     setWave (Waveform w)      { src.p[AnalogParam::Waveform] = (float) (int) w; }
+    float    shape() const             { return src.p[AnalogParam::Shape]; }
+    void     setShape (float s)        { src.p[AnalogParam::Shape] = s; }
 };
 
 struct SynthParams

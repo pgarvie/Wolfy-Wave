@@ -104,10 +104,10 @@ static double bandDensity (const Buf& x, double f0, double f1)
 static SynthParams cleanParams()
 {
     SynthParams p;
-    p.osc[0].wave = Waveform::Triangle; p.osc[0].level = 1.0f; p.osc[0].on = true;
-    p.osc[1].wave = Waveform::Triangle; p.osc[1].level = 1.0f; p.osc[1].on = false;
-    p.osc[2].wave = Waveform::Triangle; p.osc[2].level = 1.0f; p.osc[2].on = false;
-    p.osc[3].wave = Waveform::Triangle; p.osc[3].level = 1.0f; p.osc[3].on = false;
+    p.osc[0].setWave (Waveform::Triangle); p.osc[0].level = 1.0f; p.osc[0].on = true;
+    p.osc[1].setWave (Waveform::Triangle); p.osc[1].level = 1.0f; p.osc[1].on = false;
+    p.osc[2].setWave (Waveform::Triangle); p.osc[2].level = 1.0f; p.osc[2].on = false;
+    p.osc[3].setWave (Waveform::Triangle); p.osc[3].level = 1.0f; p.osc[3].on = false;
     p.noiseOn = false; p.feedbackOn = false;
     p.cutoff = 18000.0f; p.resonance = 0.0f; p.contourAmount = 0.0f;
     p.loudEnv = { 0.001f, 0.1f, 1.0f, 0.05f };
@@ -381,8 +381,8 @@ static void testMixerAndOscBank()
         {
             SynthParams p = cleanParams(); p.osc[0].on = false; p.osc[0].level = 0.0f;
             p.osc[0].on = true; p.osc[0].level = 0.001f;           // maître quasi muet mais actif
-            p.osc[1].on = true; p.osc[1].wave = Waveform::Saw; p.osc[1].freq = 7.0f; p.osc[1].level = 1.0f;
-            p.osc[0].wave = Waveform::Saw; p.sync[1] = sync; p.masterTune = 50.7f; // OSC 1 = 240 Hz
+            p.osc[1].on = true; p.osc[1].setWave (Waveform::Saw); p.osc[1].freq = 7.0f; p.osc[1].level = 1.0f;
+            p.osc[0].setWave (Waveform::Saw); p.sync[1] = sync; p.masterTune = 50.7f; // OSC 1 = 240 Hz
             return p;
         };
         auto a = playNote (makeP (true), 58, 0.5, 0.25), b = playNote (makeP (false), 58, 0.5, 0.25);
@@ -463,7 +463,7 @@ static void testModBus()
     {   // FILTER MOD : le LFO balaie la coupure -> le niveau varie fortement
         auto swing = [] (float wheel, bool on)
         {
-            SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Saw; p.cutoff = 400.0f; p.filterMod = on; p.osc4Ctrl = false;
+            SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Saw); p.cutoff = 400.0f; p.filterMod = on; p.osc4Ctrl = false;
             p.lfoWave = LfoWave::Triangle; p.lfoRateHz = 2.0f; p.modMix = 0.0f;
             auto x = playNote (p, 45, 3.0, 0.3, 1.0f, 0.0f, wheel);
             double lo = 1e9, hi = 0; const size_t w = (size_t) (0.05 * SR);
@@ -474,7 +474,7 @@ static void testModBus()
         CHECK (a > 2.0 && b < 1.1 && c < 1.1, "FILTER MOD : variation de niveau x%.2f (molette 1), x%.2f (molette 0), x%.2f (FILTER MOD off)", a, b, c);
     }
     {   // PWM / SHAPE MOD = ENV : le repliement suit le contour de filtre (retombe à 0 avec le sustain)
-        SynthParams p = cleanParams(); p.osc[0].shape = 0.0f; p.osc[0].pwm = true; p.pwmSource = PwmSource::Env; p.pwmIntensity = 1.0f; p.filterEnv = { 0.001f, 0.2f, 0.0f, 0.1f };
+        SynthParams p = cleanParams(); p.osc[0].setShape (0.0f); p.osc[0].pwm = true; p.pwmSource = PwmSource::Env; p.pwmIntensity = 1.0f; p.filterEnv = { 0.001f, 0.2f, 0.0f, 0.1f };
         auto x = playNote (p, 69, 1.5, 0.0);
         Buf early (x.begin() + (long) (0.01 * SR), x.begin() + (long) (0.06 * SR)), late (x.end() - (long) (0.5 * SR), x.end());
         CHECK (toneDb (late, 440) - toneDb (early, 440) > 3, "PWM ENV : fondamental %.1f dB au debut, %.1f dB en fin de contour", toneDb (early, 440), toneDb (late, 440));
@@ -505,7 +505,7 @@ static void testVoiceFilterAndEnvelopes()
     {   // AMOUNT OF CONTOUR : balayage de la coupure par le contour de filtre
         auto sweep = [] (float amount)
         {
-            SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Saw; p.cutoff = 50.0f; p.contourAmount = amount;
+            SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Saw); p.cutoff = 50.0f; p.contourAmount = amount;
             p.filterEnv = { 0.001f, 0.25f, 0.0f, 0.1f };
             auto x = playNote (p, 48, 1.2, 0.0);
             return rms (x, (size_t) (0.02 * SR), (size_t) (0.07 * SR)) / rms (x, (size_t) (0.9 * SR), (size_t) (1.1 * SR));
@@ -543,8 +543,8 @@ static void testVoiceFilterAndEnvelopes()
 static SynthParams fatPatch()
 {
     SynthParams p;
-    p.osc[0].wave = Waveform::Saw; p.osc[1].wave = Waveform::NarrowPulse; p.osc[1].range = 2; p.osc[2].wave = Waveform::Square; p.osc[2].range = 2;
-    p.osc[3].wave = Waveform::Saw; p.osc[3].range = 4;
+    p.osc[0].setWave (Waveform::Saw); p.osc[1].setWave (Waveform::NarrowPulse); p.osc[1].range = 2; p.osc[2].setWave (Waveform::Square); p.osc[2].range = 2;
+    p.osc[3].setWave (Waveform::Saw); p.osc[3].range = 4;
     p.osc[0].level = p.osc[1].level = p.osc[2].level = p.osc[3].level = 1.0f;
     p.unisonVoices = 7; p.unisonDetune = 0.5f; p.resonance = 0.9f; p.cutoff = 1200.0f; p.polyphony = 12;
     p.contourAmount = 0.6f; p.filterEnv.decay = 0.4f; p.filterEnv.sustain = 0.2f; p.noiseLevel = 0.3f; p.noiseOn = true;
@@ -578,7 +578,7 @@ static void testEngine()
         SynthParams p = fatPatch(); p.polyphony = 12; p.noiseColor = 1.0f; p.feedback = 1.0f; p.resonance = 1.0f;
         p.distOn = true; p.distAmount = 1.0f; p.chorus1 = p.chorus2 = true; p.chorusMix = 1.0f; p.xmod = 1.0f; p.sync[1] = p.sync[2] = true; p.ring[2] = true;
         p.oscMod = true; p.filterMod = true; p.osc4Ctrl = true; p.modMix = 0.5f; p.lfoWave = LfoWave::SampleHold; p.lfoRateHz = 30.0f;
-        for (auto& o : p.osc) { o.shape = 1.0f; o.pwm = true; }
+        for (auto& o : p.osc) { o.setShape (1.0f); o.pwm = true; }
         p.pwmSource = PwmSource::Lfo2; p.pwmIntensity = 1.0f; p.lfo2RateHz = 20.0f;
         for (int lim = 0; lim < 2; ++lim)
         {
@@ -625,7 +625,7 @@ static void testEngine()
 
     // Repliement en sortie du moteur (voix suréchantillonnées ×2 + décimation)
     {
-        SynthParams s = cleanParams(); s.osc[0].wave = Waveform::Saw; s.osc[0].level = 0.6f;
+        SynthParams s = cleanParams(); s.osc[0].setWave (Waveform::Saw); s.osc[0].level = 0.6f;
         const double f = midiToHz (111.0f);
         auto x = playNote (s, 111, 0.7, 0.3);
         Buf tail = tailOf (x, 1 << 15);
@@ -642,7 +642,7 @@ static void testEngine()
 
     // Rétroaction : modifie le timbre, reste stable, s'éteint avec la voix
     {
-        SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Saw; p.osc[0].level = 0.8f; p.cutoff = 3000.0f; p.resonance = 0.4f;
+        SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Saw); p.osc[0].level = 0.8f; p.cutoff = 3000.0f; p.resonance = 0.4f;
         auto a = playNote (p, 48, 0.8, 0.3);
         p.feedbackOn = true; p.feedback = 0.7f;
         auto b = playNote (p, 48, 0.8, 0.3);
@@ -656,7 +656,7 @@ static void testEngine()
     {
         auto peak = [] (float lvl)
         {
-            SynthParams p = cleanParams(); p.osc[0].wave = p.osc[1].wave = p.osc[2].wave = Waveform::Saw;
+            SynthParams p = cleanParams(); for (int o = 0; o < 3; ++o) p.osc[o].setWave (Waveform::Saw);
             p.osc[0].on = p.osc[1].on = p.osc[2].on = true; p.osc[0].level = p.osc[1].level = p.osc[2].level = lvl; p.osc[1].freq = 0.07f; p.osc[2].freq = -0.05f;
             SynthEngine e; e.prepare (SR); e.setParams (p); e.noteOn (48, 1.0f); run (e, 0.3); e.consumeMixerPeak(); run (e, 0.3);
             return e.consumeMixerPeak();
@@ -725,7 +725,7 @@ static void testMontyBank()
         CHECK (std::abs (f - e) < 0.3 && rms (b) < 1e-4, "OSC %d seul, 4' %s: pic a %.2f Hz (attendu %.2f) ; ON off -> silence (%.1e)", o + 1, o ? "+7 st " : "", f, e, rms (b));
     }
     {   // les 4 niveaux s'additionnent (signaux à des fréquences distinctes -> puissances qui s'ajoutent)
-        SynthParams p = cleanParams(); for (int o = 0; o < 4; ++o) { p.osc[o].on = true; p.osc[o].level = 0.2f; p.osc[o].range = 2 + (o & 1); p.osc[o].freq = 1.0f * o; p.osc[o].wave = Waveform::Triangle; }
+        SynthParams p = cleanParams(); for (int o = 0; o < 4; ++o) { p.osc[o].on = true; p.osc[o].level = 0.2f; p.osc[o].range = 2 + (o & 1); p.osc[o].freq = 1.0f * o; p.osc[o].setWave (Waveform::Triangle); }
         SynthParams one = p; for (int o = 1; o < 4; ++o) one.osc[o].on = false;
         const double r4 = rms (playNote (p, 57, 0.6)), r1 = rms (playNote (one, 57, 0.6));
         CHECK (std::abs (r4 / r1 - 2.0) < 0.15, "4 oscillateurs de meme niveau : RMS x%.2f par rapport a 1 seul (attendu 2.00 = racine de 4)", r4 / r1);
@@ -745,8 +745,8 @@ static void testMontySyncRing()
         const int other = 3 - slave;   // l'autre esclave (2 <-> 1)
         auto makeP = [&] (bool sync, bool ring)
         {
-            SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Saw; p.osc[0].level = 0.001f; p.masterTune = 50.7f;   // OSC 1 = 240 Hz
-            p.osc[slave].on = true; p.osc[slave].wave = Waveform::Saw; p.osc[slave].freq = 7.0f; p.osc[slave].level = 1.0f;
+            SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Saw); p.osc[0].level = 0.001f; p.masterTune = 50.7f;   // OSC 1 = 240 Hz
+            p.osc[slave].on = true; p.osc[slave].setWave (Waveform::Saw); p.osc[slave].freq = 7.0f; p.osc[slave].level = 1.0f;
             p.sync[slave] = sync; p.ring[slave] = ring; return p;
         };
         auto a = playNote (makeP (true, false), 58, 0.5), b = playNote (makeP (false, false), 58, 0.5);
@@ -760,8 +760,8 @@ static void testMontySyncRing()
         CHECK (sum - fund1 > 15 && sum - fund2 > 15, "OSC %d RING : somme %.1f dB, fondamentaux %.1f / %.1f dB", slave + 1, sum, fund1, fund2);
 
         // l'interrupteur de l'un n'agit pas sur l'autre
-        SynthParams t = cleanParams(); t.osc[0].wave = Waveform::Saw; t.osc[0].level = 0.001f; t.masterTune = 50.7f;
-        t.osc[other].on = true; t.osc[other].wave = Waveform::Saw; t.osc[other].freq = 7.0f; t.osc[other].level = 1.0f; t.sync[slave] = true; t.ring[slave] = true;
+        SynthParams t = cleanParams(); t.osc[0].setWave (Waveform::Saw); t.osc[0].level = 0.001f; t.masterTune = 50.7f;
+        t.osc[other].on = true; t.osc[other].setWave (Waveform::Saw); t.osc[other].freq = 7.0f; t.osc[other].level = 1.0f; t.sync[slave] = true; t.ring[slave] = true;
         const double rt = normCorrPeak (playNote (t, 58, 0.5), 195, 205);
         CHECK (rt < 0.85, "SYNC/RING d'OSC %d sans effet sur OSC %d (periodicite %.3f, libre attendu < 0.85)", slave + 1, other + 1, rt);
     }
@@ -774,7 +774,7 @@ static void testMontyPwm()
     {
         auto make = [&] (bool pwm, PwmSource src, float inten)
         {
-            SynthParams p = cleanParams(); p.osc[0].on = false; p.osc[o].on = true; p.osc[o].wave = Waveform::Square; p.osc[o].shape = 0.0f;
+            SynthParams p = cleanParams(); p.osc[0].on = false; p.osc[o].on = true; p.osc[o].setWave (Waveform::Square); p.osc[o].setShape (0.0f);
             p.osc[o].freq = 0.0f; p.osc[o].pwm = pwm; p.pwmSource = src; p.pwmIntensity = inten; p.lfo2RateHz = 1.0f; return p;
         };
         const double on  = spreadOf (h2Series (make (true,  PwmSource::Lfo2, 1.0f), 57, 220.0, 2.0));
@@ -787,7 +787,7 @@ static void testMontyPwm()
     {   // LFO 2 RATE : nombre de cycles de la modulation de largeur
         auto cycles = [] (float rate)
         {
-            SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Square; p.osc[0].pwm = true; p.pwmSource = PwmSource::Lfo2; p.pwmIntensity = 1.0f; p.lfo2RateHz = rate;
+            SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Square); p.osc[0].pwm = true; p.pwmSource = PwmSource::Lfo2; p.pwmIntensity = 1.0f; p.lfo2RateHz = rate;
             auto v = h2Series (p, 57, 220.0, 6.0, 0.04);
             std::vector<double> sorted = v; std::sort (sorted.begin(), sorted.end()); const double med = sorted[sorted.size() / 2];
             int c = 0; for (size_t i = 1; i < v.size(); ++i) c += ((v[i - 1] < med) != (v[i] < med));
@@ -797,10 +797,10 @@ static void testMontyPwm()
         CHECK (std::abs (a - 1.0) < 0.25 && std::abs (b - 2.5) < 0.4, "LFO 2 RATE : %.2f Hz mesure (reglage 1.0), %.2f Hz (reglage 2.5)", a, b);
     }
     {   // source LFO 1 : suit LFO 1 (rate 3 Hz) ; INTENSITY 100 % sur une scie = 2e dent de scie (H2 monte)
-        SynthParams p = cleanParams(); p.osc[0].wave = Waveform::Square; p.osc[0].pwm = true; p.pwmSource = PwmSource::Lfo1; p.pwmIntensity = 1.0f;
+        SynthParams p = cleanParams(); p.osc[0].setWave (Waveform::Square); p.osc[0].pwm = true; p.pwmSource = PwmSource::Lfo1; p.pwmIntensity = 1.0f;
         p.lfoWave = LfoWave::Triangle; p.lfoRateHz = 2.0f; p.lfoDelay = 0.0f;
         const double sp = spreadOf (h2Series (p, 57, 220.0, 2.0));
-        SynthParams q = cleanParams(); q.osc[0].wave = Waveform::Saw; q.osc[0].shape = 0.0f; q.osc[0].pwm = true; q.pwmSource = PwmSource::Lfo2; q.pwmIntensity = 1.0f; q.lfo2RateHz = 1.0f;
+        SynthParams q = cleanParams(); q.osc[0].setWave (Waveform::Saw); q.osc[0].setShape (0.0f); q.osc[0].pwm = true; q.pwmSource = PwmSource::Lfo2; q.pwmIntensity = 1.0f; q.lfo2RateHz = 1.0f;
         auto v = h2Series (q, 57, 220.0, 2.0);
         CHECK (sp > 8 && spreadOf (v) > 6, "PWM source LFO 1 : variation %.1f dB ; PWM sur une scie (SHAPE = 2e dent) : variation de H2 %.1f dB", sp, spreadOf (v));
     }
@@ -866,7 +866,7 @@ static void testMontyAutoDamp()
     // Signal quasi continu pour lire l'enveloppe directement : OSC 4 en plage LO (3,4 Hz), carré
     auto make = [] (bool damp)
     {
-        SynthParams p = cleanParams(); p.osc[0].on = false; p.osc[3].on = true; p.osc[3].range = 0; p.osc[3].wave = Waveform::Square; p.osc[3].level = 0.7f;
+        SynthParams p = cleanParams(); p.osc[0].on = false; p.osc[3].on = true; p.osc[3].range = 0; p.osc[3].setWave (Waveform::Square); p.osc[3].level = 0.7f;
         p.loudEnv = { 0.001f, 0.1f, 1.0f, 0.3f }; p.filterEnv = p.loudEnv; p.autoDamp = damp; return p;
     };
     auto maxStep = [] (const Buf& x, size_t a, size_t b) { double m = 0; for (size_t i = a + 1; i < b; ++i) m = std::max (m, (double) std::abs (std::abs (x[i]) - std::abs (x[i - 1]))); return m; };
@@ -922,7 +922,7 @@ static void testMontyEffects()
         CHECK (r0 < 0.02 && r1 > 0.025 && r2 > r1 + 0.1, "DIST : residu non lineaire %.1f %% (DIST 0), %.1f %% (30 %%), %.1f %% (100 %%) : la distorsion croit", 100 * r0, 100 * r1, 100 * r2);
     }
     {   // TONE : DIST 100 % sur une scie, énergie 6-10 kHz
-        auto hf = [&] (float tone) { SynthParams p = base(); p.osc[0].wave = Waveform::Saw; p.osc[0].level = 0.4f; p.distOn = true; p.distAmount = 1.0f; p.distTone = tone; auto x = playNote (p, 57, 1.5); return db (bandDensity (x, 6000, 10000)) / 2; };
+        auto hf = [&] (float tone) { SynthParams p = base(); p.osc[0].setWave (Waveform::Saw); p.osc[0].level = 0.4f; p.distOn = true; p.distAmount = 1.0f; p.distTone = tone; auto x = playNote (p, 57, 1.5); return db (bandDensity (x, 6000, 10000)) / 2; };
         const double a = hf (0.0f), b = hf (1.0f);
         CHECK (b - a > 15, "TONE : densite 6-10 kHz %.1f dB (TONE 0) contre %.1f dB (TONE 1)", a, b);
     }
@@ -994,6 +994,103 @@ static void testMontyEffects()
 // ---------------------------------------------------------------------------------------------
 //  Fuzzing : paramètres aléatoires, jamais de NaN ni de dépassement
 // ---------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+//  M2 : interface de source, registre des types, paramètres génériques, rendu par blocs
+// ---------------------------------------------------------------------------------------------
+static void testSourceInterface()
+{
+    std::puts ("\n== M2 : interface de source, registre, rendu par blocs ==");
+
+    // -- registre : fiches, descripteurs, conversions
+    const auto& va = sourceTypeInfo (SourceType::Analog);
+    const auto& wt = sourceTypeInfo (SourceType::Wavetable);
+    CHECK (va.implemented && va.numParams == 2 && va.pwmParam == AnalogParam::Shape, "registre : Analog implemente, 2 parametres, PWM -> SHAPE");
+    CHECK (! wt.implemented && wt.numParams == 7 && wt.usesData && wt.pwmParam == -1, "registre : Wavetable reserve (7 parametres, bloc de donnees, PWM = mode de warp)");
+    int reserved = 0; for (int t = (int) SourceType::Fm; t < kNumSourceTypes; ++t) reserved += sourceTypeInfo ((SourceType) t).implemented ? 0 : 1;
+    CHECK (reserved == 4 && kNumSourceTypes == 6, "registre : FM / Sample / Additive / Physical reserves (%d)", reserved);
+    CHECK (countChoices (va.params[0].choices) == 6 && countChoices (wt.params[1].choices) == 4, "descripteurs : listes de choix (6 formes VA, 4 modes de warp)");
+    char buf[64];
+    formatParamValue (va.params[0], 3.0f, buf, 64);   CHECK (std::strcmp (buf, "Square") == 0, "affichage : choix 3 = %s", buf);
+    formatParamValue (va.params[1], 0.375f, buf, 64); CHECK (std::strcmp (buf, "38 %") == 0, "affichage : pourcentage = %s", buf);
+    formatParamValue (wt.params[3], 90.0f, buf, 64);  CHECK (std::strcmp (buf, "90\xc2\xb0") == 0, "affichage : degres = %s", buf);
+    CHECK (std::abs (denormaliseParam (wt.params[3], normaliseParam (wt.params[3], 123.0f)) - 123.0f) < 1e-3f, "normalisation : aller-retour (PHASE 123 deg)");
+    bool defaultsOk = true;
+    for (int k = 0; k < va.numParams; ++k) defaultsOk = defaultsOk && va.params[k].defaultValue >= va.params[k].minValue && va.params[k].defaultValue <= va.params[k].maxValue;
+    for (int k = 0; k < wt.numParams; ++k) defaultsOk = defaultsOk && wt.params[k].defaultValue >= wt.params[k].minValue && wt.params[k].defaultValue <= wt.params[k].maxValue;
+    CHECK (defaultsOk, "descripteurs : valeurs par defaut dans leur plage");
+
+    // -- reglages generiques : defauts de Monty conserves
+    OscSettings os;
+    CHECK (os.src.type == SourceType::Analog && os.wave() == Waveform::Saw && os.shape() == 0.0f, "OscSettings : defaut VA, dent de scie, SHAPE 0");
+    os.setWave (Waveform::NarrowPulse); os.setShape (0.4f);
+    CHECK (os.src.p[0] == 5.0f && os.src.p[1] == 0.4f, "OscSettings : P1 = forme, P2 = SHAPE");
+    SourceSettings ss; ss.type = SourceType::Wavetable; ss.resetParams();
+    CHECK (ss.p[WavetableParam::Smooth] == 0.8f && ss.p[WavetableParam::Table] == 1.0f && ss.p[7] == 0.0f, "SourceSettings : resetParams charge les defauts du type");
+
+    // -- AnalogSource derriere ISource == Oscillator direct (bit a bit), et rendu en deux segments == un bloc
+    const int N = 4000; std::vector<double> inc ((size_t) N); std::vector<float> shp ((size_t) N);
+    for (int i = 0; i < N; ++i) { inc[(size_t) i] = 0.004 + 0.003 * std::sin (i * 0.01); shp[(size_t) i] = 0.5f + 0.4f * std::sin (i * 0.02f); }
+    Oscillator ref; ref.reset (0.3);
+    AnalogSource a1, a2; a1.noteOn ({ 1.0f, 60.0f, 0.3, true }); a2.noteOn ({ 1.0f, 60.0f, 0.3, true });
+    std::vector<float> outRef ((size_t) N), out1 ((size_t) N), out2 ((size_t) N); std::vector<uint8_t> wr ((size_t) N), wr2 ((size_t) N); std::vector<double> wf ((size_t) N), wf2 ((size_t) N);
+    int refWraps = 0;
+    for (int i = 0; i < N; ++i) { bool w = false; double fr = 0; outRef[(size_t) i] = ref.process (Waveform::WidePulse, shp[(size_t) i], inc[(size_t) i], w, fr); refWraps += w; }
+    SourceRenderIO io; io.n = N; io.incr = inc.data(); io.out = out1.data(); io.paramConst[0] = (float) Waveform::WidePulse; io.params[1] = shp.data();
+    io.wrapOut = wr.data(); io.wrapFracOut = wf.data();
+    a1.render (io);
+    int wraps = 0; for (auto w : wr) wraps += w;
+    bool same = true; for (int i = 0; i < N; ++i) same = same && (out1[(size_t) i] == outRef[(size_t) i]);
+    CHECK (same && wraps == refWraps, "AnalogSource : identique a Oscillator (bit a bit), %d bouclages signales", wraps);
+    SourceRenderIO io2 = io; io2.out = out2.data(); io2.wrapOut = wr2.data(); io2.wrapFracOut = wf2.data();
+    io2.n = 1234; a2.render (io2);
+    SourceRenderIO tail = io2; tail.n = N; tail = tail.offsetBy (1234); a2.render (tail);
+    bool same2 = true; for (int i = 0; i < N; ++i) same2 = same2 && (out2[(size_t) i] == out1[(size_t) i]) && (wr2[(size_t) i] == wr[(size_t) i]);
+    CHECK (same2, "rendu en deux segments (offsetBy) = rendu en un bloc");
+
+    // -- SYNC : l'esclave se remet a zero a chaque bouclage du maitre, a la fraction indiquee
+    {
+        std::vector<double> incM ((size_t) N, 0.01), incS ((size_t) N, 0.0137); std::vector<float> oM ((size_t) N), oS ((size_t) N);
+        std::vector<uint8_t> wM ((size_t) N);  std::vector<double> fM ((size_t) N);
+        AnalogSource m, sl; m.reset (0.0); sl.reset (0.0);
+        SourceRenderIO im; im.n = N; im.incr = incM.data(); im.out = oM.data(); im.paramConst[0] = (float) Waveform::Saw; im.wrapOut = wM.data(); im.wrapFracOut = fM.data();
+        m.render (im);
+        SourceRenderIO is = im; is.incr = incS.data(); is.out = oS.data(); is.wrapOut = nullptr; is.wrapFracOut = nullptr; is.syncIn = wM.data(); is.syncFrac = fM.data();
+        sl.render (is);
+        // periode du maitre = 100 echantillons ; l'esclave sonne donc a 1/100 de fe malgre son increment
+        std::vector<float> d (oS.begin() + 1000, oS.end()); Buf db_ (d.begin(), d.end());
+        int mw = 0; for (auto w : wM) mw += w;
+        CHECK (mw == N / 100 || mw == N / 100 - 1 || mw == N / 100 + 1, "SYNC : %d bouclages du maitre sur %d echantillons (periode 100)", mw, N);
+        bool periodic = true; for (int i = 1100; i + 100 < N; ++i) periodic = periodic && std::abs (oS[(size_t) i] - oS[(size_t) i + 100]) < 1e-3f;
+        CHECK (periodic, "SYNC : l'esclave repete exactement la periode du maitre");
+    }
+
+    // -- type reserve : silence, sans plantage ni NaN, et le reste du patch continue de sonner
+    {
+        SynthParams p = cleanParams();
+        for (auto& o : p.osc) o.src.type = SourceType::Wavetable;
+        Buf y = playNote (p, 57, 0.5);
+        CHECK (allFinite (y) && peakAbs (y) == 0.0, "source reservee (Wavetable, M3) : silence, aucun NaN (crete %.6f)", peakAbs (y));
+        p.osc[1].src.type = SourceType::Analog; p.osc[1].on = true;
+        Buf y2 = playNote (p, 57, 0.5);
+        CHECK (allFinite (y2) && peakAbs (y2) > 0.05, "melange de types : la rangee VA sonne (crete %.3f), la rangee reservee est muette", peakAbs (y2));
+    }
+
+    // -- independance vis-a-vis de la taille des blocs hote (rendu par blocs, lissages par echantillon)
+    {
+        SynthParams p = cleanParams(); p.unisonVoices = 3; p.noiseOn = true; p.noiseLevel = 0.2f; p.sync[1] = true; p.osc[1].on = true; p.osc[1].setWave (Waveform::Saw); p.osc[1].freq = 5.0f;
+        auto go = [&] (int blk)
+        {
+            SynthEngine e; e.prepare (SR); e.setParams (p); e.noteOn (52, 0.9f); e.noteOn (59, 0.7f);
+            Buf out, L ((size_t) blk), R ((size_t) blk);
+            int done = 0; while (done < 12000) { e.render (L.data(), R.data(), blk); out.insert (out.end(), L.begin(), L.end()); done += blk; }
+            out.resize (12000); return out;
+        };
+        const Buf a = go (256), b = go (37), c = go (512);
+        double dmax = 0; for (size_t i = 0; i < a.size(); ++i) dmax = std::max ({ dmax, (double) std::abs (a[i] - b[i]), (double) std::abs (a[i] - c[i]) });
+        CHECK (dmax < 1e-6 && peakAbs (a) > 0.05, "taille de bloc hote 37 / 256 / 512 : sortie identique (ecart max %.2e)", dmax);
+    }
+}
+
 static void testFuzz()
 {
     std::puts ("\n== Fuzzing (paramètres et notes aléatoires) ==");
@@ -1007,8 +1104,8 @@ static void testFuzz()
         SynthParams p;
         for (int o = 0; o < kNumOscillators; ++o)
         {
-            p.osc[o].wave = (Waveform) pick (6); p.osc[o].range = pick (6); p.osc[o].freq = (u() * 2 - 1) * 7.0f;
-            p.osc[o].shape = u(); p.osc[o].level = u(); p.osc[o].on = u() > 0.2f;
+            p.osc[o].setWave ((Waveform) pick (6)); p.osc[o].range = pick (6); p.osc[o].freq = (u() * 2 - 1) * 7.0f;
+            p.osc[o].setShape (u()); p.osc[o].level = u(); p.osc[o].on = u() > 0.2f;
         }
         for (int o = 0; o < kNumOscillators; ++o) { p.sync[o] = u() > 0.5f; p.ring[o] = u() > 0.5f; p.osc[o].pwm = u() > 0.5f; }
         p.osc4Lo = u() > 0.8f; p.osc4Kbd = u() > 0.3f; p.pwmSource = (PwmSource) pick (4); p.pwmIntensity = u(); p.lfo2RateHz = 0.05f + u() * 30; p.xmod = u();
@@ -1067,6 +1164,7 @@ int main()
     testOscillators(); testFilters(); testEnvelope(); testPitch(); testMixerAndOscBank(); testModBus();
     testVoiceFilterAndEnvelopes(); testEngine();
     testMontyBank(); testMontySyncRing(); testMontyPwm(); testMontyXmod(); testMontyTransposeAndModes(); testMontyAutoDamp(); testMontyEffects();
+    testSourceInterface();
     testFuzz(); benchCpu();
     std::printf ("\n%s (%d échec(s))\n", failures ? "ÉCHECS" : "TOUS LES TESTS PASSENT", failures);
     return failures ? 1 : 0;

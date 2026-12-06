@@ -101,6 +101,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     const char* levels[] = { ParamID::osc1Level, ParamID::osc2Level, ParamID::osc3Level, ParamID::osc4Level };
     const char* ons[]    = { ParamID::osc1On, ParamID::osc2On, ParamID::osc3On, ParamID::osc4On };
     const char* pwms[]   = { ParamID::osc1Pwm, ParamID::osc2Pwm, ParamID::osc3Pwm, ParamID::osc4Pwm };
+    const char* types[]  = { ParamID::src1Type, ParamID::src2Type, ParamID::src3Type, ParamID::src4Type };
     const char* names[]  = { "Osc1", "Osc2", "Osc3", "Osc4" };
     const int   defRange[] = { 3, 3, 2, 3 }, defWave[] = { 2, 2, 4, 3 };
     const float defShape[] = { 0.15f, 0.0f, 0.33f, 0.10f }, defLevel[] = { 0.80f, 0.70f, 0.59f, 0.40f };
@@ -108,6 +109,8 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     for (int o = 0; o < 4; ++o)
     {
         const String n (names[o]);
+        // 0 = VA, 1 = WAVETABLE (rendu à partir de M3 ; silencieux d'ici là)
+        l.add (choice (types[o],  (n + " Source Type").toRawUTF8(), StringArray { "VA", "WAVETABLE" }, 0));
         l.add (choice (ranges[o], (n + " Range").toRawUTF8(), C::ranges, defRange[o]));
         l.add (choice (waves[o],  (n + " Waveform").toRawUTF8(), C::waves, defWave[o]));
         l.add (pct (shapes[o], (n + " Shape").toRawUTF8(), defShape[o]));
@@ -202,6 +205,7 @@ const std::vector<const char*>& allParameterIds()
     static const std::vector<const char*> ids {
         tune, glide, glideOn, modMix, oscMod, osc4Ctrl, bendRange, transpose,
         lfoWave, lfoSync, lfoRate, lfoDelay,
+        src1Type, src2Type, src3Type, src4Type,
         osc1Range, osc2Range, osc3Range, osc4Range, osc1Wave, osc2Wave, osc3Wave, osc4Wave,
         osc1Shape, osc2Shape, osc3Shape, osc4Shape, osc1Level, osc2Level, osc3Level, osc4Level,
         osc1On, osc2On, osc3On, osc4On, osc1Pwm, osc2Pwm, osc3Pwm, osc4Pwm,
@@ -225,6 +229,7 @@ void fillSynthParams (const ParamPointers& pp, plexis::SynthParams& sp, double b
 
     // OSCILLATOR BANK (niveau et ON par rangée : le mélangeur des oscillateurs)
     const char* ranges[]  = { ParamID::osc1Range, ParamID::osc2Range, ParamID::osc3Range, ParamID::osc4Range };
+    const char* srcTypes[] = { ParamID::src1Type, ParamID::src2Type, ParamID::src3Type, ParamID::src4Type };
     const char* waves[]   = { ParamID::osc1Wave, ParamID::osc2Wave, ParamID::osc3Wave, ParamID::osc4Wave };
     const char* shapes[]  = { ParamID::osc1Shape, ParamID::osc2Shape, ParamID::osc3Shape, ParamID::osc4Shape };
     const char* levels[]  = { ParamID::osc1Level, ParamID::osc2Level, ParamID::osc3Level, ParamID::osc4Level };
@@ -233,8 +238,9 @@ void fillSynthParams (const ParamPointers& pp, plexis::SynthParams& sp, double b
     for (int o = 0; o < kNumOscillators; ++o)
     {
         sp.osc[o].range = i (ranges[o]);
-        sp.osc[o].wave  = (Waveform) i (waves[o]);
-        sp.osc[o].shape = f (shapes[o]);
+        sp.osc[o].src.type = (SourceType) juce::jlimit (0, kNumSourceTypes - 1, i (srcTypes[o]));
+        sp.osc[o].setWave ((Waveform) i (waves[o]));
+        sp.osc[o].setShape (f (shapes[o]));
         sp.osc[o].level = f (levels[o]);
         sp.osc[o].on    = b (ons[o]);
         sp.osc[o].pwm   = b (pwms[o]);

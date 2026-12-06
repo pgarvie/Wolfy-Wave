@@ -7,8 +7,10 @@
 #include "Parameters.h"
 #include "dsp/SynthEngine.h"
 
-// Version du format d'état sauvegardé (preset DAW). À incrémenter à chaque changement de schéma.
-inline constexpr int kStateVersion = 1;
+// Version du format d'état sauvegardé (preset DAW). À incrémenter à chaque changement de schéma,
+// avec l'étape de migration correspondante dans migrateState (PluginProcessor.cpp).
+//   1 : M1 (hérité de Monty)    2 : M2 (type de source par rangée : srcNType)
+inline constexpr int kStateVersion = 2;
 
 class WolfyWaveProcessor : public juce::AudioProcessor
 {

@@ -21,6 +21,8 @@ namespace ParamID
     inline constexpr const char* lfoWave = "lfoWave", *lfoSync = "lfoSync", *lfoRate = "lfoRate", *lfoDelay = "lfoDelay";
     // OSCILLATOR BANK (une rangée par oscillateur)
     inline constexpr const char* osc1Range = "osc1Range", *osc2Range = "osc2Range", *osc3Range = "osc3Range", *osc4Range = "osc4Range";
+    // Type de source de chaque rangée (VA / WAVETABLE) — état version 2
+    inline constexpr const char* src1Type = "src1Type", *src2Type = "src2Type", *src3Type = "src3Type", *src4Type = "src4Type";
     inline constexpr const char* osc1Wave = "osc1Wave", *osc2Wave = "osc2Wave", *osc3Wave = "osc3Wave", *osc4Wave = "osc4Wave";
     inline constexpr const char* osc1Shape = "osc1Shape", *osc2Shape = "osc2Shape", *osc3Shape = "osc3Shape", *osc4Shape = "osc4Shape";
     inline constexpr const char* osc1Level = "osc1Level", *osc2Level = "osc2Level", *osc3Level = "osc3Level", *osc4Level = "osc4Level";
