@@ -1,0 +1,80 @@
+Voici le Cahier des Charges Cumulatif officiel de la lignée PLEXIS Labs.
+Il est structuré comme un véritable document d'architecture produit : chaque synthétiseur hérite intégralement du châssis du précédent et lui greffe une nouvelle dimension de synthèse avec ses contrôles visuels dédiés. Vous pourrez copier-coller chaque fiche directement à Claude pour qu'il génère des maquettes 100 % cohérentes les unes avec les autres.
+Le Socle Commun Immuable (Le Châssis PLEXIS Labs)
+Règle stricte pour les 5 maquettes : l'enveloppe extérieure ne change jamais de proportions (basée sur votre maquette Image 4 / Image 6).
+Bandeau Supérieur : Logo PLEXIS LABS + Nom du synthé + Sélecteur de Preset < Nom > + Voyants de polyphonie (VOICES).
+Colonne Gauche : CONTROLLERS (Tune, Glide, Mod Mix, Transpose, Bend) + VOICES (Mono/Poly/Legato, Voices, Unison, Detune, Spread, Drift, Vel->Amp, Auto Damp) + WHEELS (Pitch & Mod).
+Zone Centrale Haute (OSCILLATORS) : La Baie Polymorphe avec sélecteur d'onglets ÉDITER [1] [2] [3] [4] + sélecteur de type de moteur par oscillateur.
+Droite Haute : FILTER (avec courbe fréquentielle interactive) + MIXER (4 faders verticaux avec badge du moteur actif sur chaque piste + Noise + Feedback).
+Rangée Basse : ENVELOPES (courbe + ADSR + matrice 4 destinations intégrée), LFO (onde + contrôles + matrice 4 destinations intégrée), EFFECTS (micro-onglets), OUTPUT (Volume, Limiter, A-440, Vumètres L/R) + Clavier 5 octaves.
+1. WOLFY WAVE — Le Tournant Numérique (VA + Wavetable)
+Identité visuelle : Bleu nuit profond PPG avec accents Cyan électrique / Blanc (hommage à Wolfgang Palm et au Waldorf M).
+Héritage : Moteur Virtual Analog complet de MONTY (4 oscillateurs VA).
+Ajout dans la Baie OSCILLATORS (Mode WT disponible sur Osc 1–4) :
+Afficheur isométrique 3D Wavetable (64 trames 
+×
+×
+ 2048 échantillons) + barre de position FRAME 25 / 64.
+Sélecteur de table (< DIGITAL 2 >) + bouton ↑ IMPORT WAV.
+Switch de caractère : [SMOOTH | PPG] (interpolation moderne propre vs rendu crénelé 8-bit historique du PPG Wave).
+Contrôles : Range, Frequency, Position, Warp Mode (Bend+, Bend-, Sync, PWM) + Warp Amt, Phase, Smooth.
+Toggles : Sync, Ring, X-Mod (Osc 1->2) + lecture directe MOD SOURCES.
+Châssis : FILTER à 2 onglets ([FILTER 1] [FILTER 2], Ladder 24 / SVF 12, Serial/Parallel) ; ENVELOPES à 3 onglets (AMP, ENV 2, ENV 3) ; LFO à 2 onglets (LFO 1, LFO 2) ; EFFECTS (DIST, CHORUS).
+2. ROSS EMU — L'Ère de l'Échantillonnage (+ PCM / SF2 / Zones)
+Identité visuelle : Gris carbone foncé avec accents Orange Cuivre E-mu Emulator (hommage à Dave Rossum).
+Héritage : 100 % de Wolfy Wave (VA + WT).
+Ajout dans la Baie OSCILLATORS (Nouveau mode SMP / Sample) :
+Sélecteur d'échantillon (< grand_c3.wav >) + bouton ↑ IMPORT WAV / SF2.
+Sous-onglets du lecteur : [MAIN] [LOOP] [ADVANCED].
+Afficheur haute résolution de la forme d'onde avec repères déplaçables à la souris : START, LOOP IN, LOOP OUT (zone de boucle surlignée).
+Potentiomètres : Root Key (C3 / 0-127), Fine (±50 ct), Start, Loop In, Loop Out, X-Fade (fondu de boucle en ms), Cents/Half Step (stretch tuning [p. 22]).
+Toggles fidèles à Reality : LOOP, KEY TRACK, REVERSE, ONE-SHOT (Play Entire Wave), FORCE LOOP OFF [p. 22-23].
+Barre d'état bas : 44.1 kHz · 16 bit · Mono/Stéréo (L/R) · STREAMING (hors fil audio).
+Ajouts au Châssis :
+Dans le bandeau supérieur : Barre compacte de Key Zones (Zone 1 of N | Low Key | High Key | Split | Delete, avec aperçu sur mini-clavier) [p. 18, 48].
+Dans VOICES : Sélecteur de Choke Group (1 à 20, indispensable pour couper les charlestons de batterie) [p. 20, 53].
+Ajout du LFO 3 dans le bloc LFO.
+3. CHOWNY FM — La Puissance des Topologies (+ FM 4-Opérateurs Hybride)
+Identité visuelle : Noir mat avec accents Vert Phosphore / Émeraude (hommage au Yamaha CX5M, à TetraOP et à John Chowning).
+Héritage : 100 % de Ross EMU (VA + WT + SMP + Zones).
+Ajout dans la Baie OSCILLATORS (Nouveau mode FM) :
+Sélecteur d'algorithme (< ALGORITHM 05 >) incluant les 5 Topologies exactes de Dave Smith (All in Parallel, Two Pairs, Three into One, All in Series, One into Three [p. 19, 52]) + topologies classiques 4-op + switch [PM | FM].
+Sous-onglets : [ALGO] [OP 1] [OP 2] [OP 3] [OP 4] [GLOBAL].
+Vue [ALGO] : Diagramme vectoriel lumineux montrant les opérateurs connectés (ex: OP 2 -> OP 1 et OP 4 -> OP 3) + Range, Frequency, FM Amount, Feedback, Vel -> Index, Key -> Index.
+Vue [OP 1..4] : Éditeur par opérateur permettant de choisir la source de chaque opérateur (Sine, VA, Wavetable ou Sample PCM — la signature hybride de Reality [p. 15-16] et TetraOP !), courbe d'enveloppe de niveau DX dédiée, Ratio (ou Fixed Hz), Fine, Level, Vel Sens, Key Scale.
+Ajouts au Châssis :
+FILTER passe à 4 filtres ([F1] [F2] [F3] [F4] [TOPO]) avec les 4 routages (Parallel, Two Pairs, 3-into-1, Series), les pentes jusqu'à 16 pôles (-96 dB/oct) et le mode saturant NRG [p. 23-24, 59-61].
+ENVELOPES : Ajout des réglages de bouclage d'enveloppe (Key-On Loop / Key-Off Loop : Forward, Backward, Forth-and-Back) [p. 29-30, 71-72].
+4. PETER FAIRBRIGHT — La Sculpture Spectrale (+ Re-Synthèse Additive)
+Identité visuelle : Titane sombre avec accents Turquoise / Blanc Polaire (hommage aux écrans rétroéclairés du Fairlight CMI de Peter Vogel et à AudioThing Materia).
+Héritage : 100 % de Chowny FM (VA + WT + SMP + FM + 4 Filtres NRG).
+Ajout dans la Baie OSCILLATORS (Nouveau mode ADD / Additive & Resynthèse) :
+Bouton ANALYSE WAV -> SPECTRE (transformée FFT décomposant un sample en 64 ou 96 partiels harmoniques).
+Sous-onglets : [SPECTRUM] [TIME MORPH] [PARTIAL ENV].
+Grand afficheur graphique interactif : Barres verticales des 64/96 partiels (amplitude, phase, fréquence) dessinables à la souris (façon Fairlight Page 7).
+Potentiomètres spectraux : Harmonic Stretch (étirement inharmonique), Odd / Even (balance paires/impaires), Spectral Freeze (gel temporel), Formant Shift (déplacement de brillance indépendant de la note), Time Speed (lecture sans altérer le pitch !), Tilt.
+Ajouts au Châssis :
+Le synthé atteint la parité totale des modulateurs de Reality : 4 Enveloppes ([ENV 1..4]) à 5 segments (Level 0 
+→
+→
+ 4) et 4 LFOs ([LFO 1..4]) intégrant le filtre Color [p. 27, 65] et le Trigger Mode (Single/Multiple Reset) [p. 26, 64] avec les tables exactes des pages 156–173.
+EFFECTS : Ajout des micro-onglets DELAY et REVERB.
+5. JULIUS SURREALITY — L'Apothéose (+ Physical Modeling, Modal & Patchworks)
+Identité visuelle : La livrée amirale de PLEXIS Labs — Noir obsidienne brossé, liseré Or / Ambre et codage couleur par moteur dans le Mixer (VA=Ambre, WT=Bleu, SMP=Orange, FM=Vert, ADD=Turquoise, PHYS=Violet/Or). Hommage à Julius O. Smith III (Stanford Sondius) et Dave Smith (Reality).
+Héritage : 100 % de Peter Fairbright (tous les moteurs précédents + châssis complet 4 filtres / 4 LFO / 4 Env).
+Ajout dans la Baie OSCILLATORS (Nouveau mode PHYS / Physical & Modal) :
+Sélecteur du type de modèle physique (les familles de Reality [p. 75] + VL-1 + Quilcom PMS) avec 3 visuels interactifs dédiés :
+Modèle STRING (Delta String, Plucked, Coupled, Bowed) : Corde vibrante animée (style PartialString), médiator/archet glissable pour le ratio Beta, Pad XY pour Bow Velocity / Bow Force (courbe de friction Stribeck), String Coupling (2ᵉ corde), Damping, AmpDistance (larsen guitare) [p. 38, 40, 43, 45, 91-93].
+Modèle WIND (Clarinet, Flute, Brass) : Tube 3D acoustique (style Velum) avec anneau Tap Location glissable, jauges réactives Breath Pressure (CC2 / MPE) et Embouchure, Noise Filter, Loop Filter [p. 41-42, 81-82].
+Modèle MODAL (Tonal, Marimba, Tibet Bells, Vibes, Percussion) : Banc de 8 à 20 filtres résonants oscillants en barres + Mode Multiplier, Stretch Source (partiels pairs/impairs opposés), Linger, Mallet Brightness [p. 39, 46-53, 84-90].
+Sous-panneau Excitateur & Caisse (EXCITER & BODYWORK) :
+Choix de l'excitateur (Smiters : Impulsion, Bruit filtré, Beater, ou routage audio d'un autre oscillateur WT/SMP dans le guide d'onde !).
+Module BODYWORK (hérité du VL-1 / Quilcom PMS [p. 19-20]) : Impulse Expander (16 Allpass) + Body Formants pour le corps en bois.
+Ajouts finaux au Châssis (Parité totale avec Seer Reality + Modernisation 2027) :
+Onglets supérieurs de navigation : [SYNTH] [PATCHWORK (16 LAYERS)] [BANKSET / IMPORT] [OPTIONS].
+Vue PATCHWORK : Grille de 16 régions permettant d'empiler/splitter n'importe quelle combinaison de patches (ex: Bowed Bass + Wavetable Pad + FM Bell) [p. 54, 111].
+EFFECTS : Calibration du Chorus sur le Stereo Spread de Reality [p. 61, 108] + Reverb à 8 algorithmes (Hall, Big Room, Plate, Recirculate...) [p. 59, 108] + DC Filter (10 Hz) [p. 2, 102].
+Support natif du MPE (pour piloter archet et souffle note par note) et import direct .SeerBankset / .sf2 / .wav.
+Comment prompter Claude avec ce document :
+Pour que Claude vous génère les 5 maquettes avec une cohérence graphique absolue, donnez-lui la consigne suivante :
+« Voici le cahier des charges cumulatif de nos 5 prochains synthétiseurs PLEXIS Labs. Nous utilisons EXACTEMENT le même châssis extérieur que la maquette Wolfy Wave (Image 4/6). Génère-moi d'abord le SVG/mockup haute définition de [WOLFY WAVE], en changeant uniquement la couleur d'accentuation et en adaptant la Baie Centrale OSCILLATORS et les onglets mentionnés dans sa fiche. »

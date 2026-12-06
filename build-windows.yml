@@ -1,0 +1,64 @@
+name: Build Wolfy Wave (Windows VST3 + Standalone)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Organisation : 1) tests DSP (signaux synthétiques) ; 2) VST3 et Standalone compilés EN PARALLÈLE,
+# chacun dans son propre job, une fois les tests passés.
+jobs:
+  dsp-tests:
+    name: Tests DSP
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure (CMake, x64)
+        run: cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DWOLFY_BUILD_STANDALONE=OFF
+
+      - name: Build DSP tests
+        run: cmake --build build --config Release --target WolfyDspTests
+
+      - name: Run DSP tests (synthetic signals)
+        run: .\build\Release\WolfyDspTests.exe
+
+  build-vst3:
+    name: VST3 (Windows x64)
+    needs: dsp-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure (CMake, x64, VST3 seul)
+        run: cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DWOLFY_BUILD_STANDALONE=OFF
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target WolfyWave_VST3 --parallel
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v5
+        with:
+          name: WolfyWave-VST3-Windows-x64
+          path: build/WolfyWave_artefacts/Release/VST3/Wolfy Wave.vst3
+          if-no-files-found: error
+
+  build-standalone:
+    name: Standalone (Windows x64)
+    needs: dsp-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure (CMake, x64, Standalone)
+        run: cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DWOLFY_BUILD_STANDALONE=ON
+
+      - name: Build Standalone
+        run: cmake --build build --config Release --target WolfyWave_Standalone --parallel
+
+      - name: Upload Standalone
+        uses: actions/upload-artifact@v5
+        with:
+          name: WolfyWave-Standalone-Windows-x64
+          path: build/WolfyWave_artefacts/Release/Standalone/Wolfy Wave.exe
+          if-no-files-found: error
