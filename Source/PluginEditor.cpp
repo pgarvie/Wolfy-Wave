@@ -3,11 +3,12 @@
 //  PluginEditor.cpp : disposition « prise 5 » (espace logique 1800 x 878).
 //  Les coordonnées de la maquette sont décalées de -22 px en y (Y()) sauf l'en-tête
 //  et les joues de bois, qui sont absolus.
-//  CONTROLLERS | OSCILLATOR BANK | MIXER | MODIFIERS + EFFECTS | VOICES | OUTPUT
+//  CONTROLLERS | OSCILLATORS | MIXER | MODIFIERS + EFFECTS | VOICES | OUTPUT
 // =============================================================================
 #include "PluginEditor.h"
 #include "Presets.h"
 #include "gui/Controls.h"
+#include "gui/OscPanel.h"
 
 using namespace PlexisTheme;
 
@@ -56,6 +57,44 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
             on[o]    = &make<RockerSwitch> (s, onIds[o], "ON");
             pwm[o]   = &make<LedToggle> (s, pwmIds[o], "PWM");
         }
+        // ---- OSCILLATORS : onglets, type, tables wavetable ----------------------------------
+        const char* typeIds[] = { ParamID::src1Type, ParamID::src2Type, ParamID::src3Type, ParamID::src4Type };
+        for (int o = 0; o < 4; ++o)
+        {
+            typeBox[o]   = &make<LcdChoice> (s, typeIds[o]);
+            tableBox[o]  = &make<LcdChoice> (s, ParamID::srcTable[o]);
+            wtPos[o]     = &make<Knob> (s, ParamID::srcPosition[o], "POSITION");
+            wtPhase[o]   = &make<Knob> (s, ParamID::srcPhase[o], "PHASE");
+            wtSmooth[o]  = &make<Knob> (s, ParamID::srcSmooth[o], "SMOOTH");
+            wtChar[o]    = &make<RadioGrid> (s, ParamID::srcCharacter[o], juce::StringArray { "SMOOTH", "PPG" },
+                                             std::vector<juce::Point<int>> { { 0, 0 }, { 0, 22 } }, 92);
+        }
+        tabs.typeOf = [this] (int o) { return srcType (o); };
+        tabs.onSelect = [this] (int o) { sel = o; proc.apvts.state.setProperty ("uiSource", o, nullptr); updateSourceUi(); };
+        sel = juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("uiSource", 0));
+        addAndMakeVisible (tabs);
+        view.getState = [this]
+        {
+            WavetableView::State st;
+            st.table = proc.getDisplayTable (sel);
+            st.position = proc.apvts.getRawParameterValue (ParamID::srcPosition[sel])->load();
+            st.ppg = proc.apvts.getRawParameterValue (ParamID::srcCharacter[sel])->load() > 0.5f;
+            return st;
+        };
+        view.onPosition = [this] (float v, int phase)
+        {
+            auto* prm = proc.apvts.getParameter (ParamID::srcPosition[sel]);
+            if (phase == 0) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v); }
+            else if (phase == 1) prm->setValueNotifyingHost (v);
+            else prm->endChangeGesture();
+        };
+        addAndMakeVisible (view);
+        tPrev.onClick = [this] { stepTable (-1); };
+        tNext.onClick = [this] { stepTable (+1); };
+        importBtn.onClick = [this] { startImport(); };
+        addAndMakeVisible (tPrev); addAndMakeVisible (tNext); addAndMakeVisible (importBtn);
+        importBtn.setTooltip ("Importer un fichier .wav comme table USER de la source (voir README)");
+
         sync2 = &make<LedToggle> (s, ParamID::sync2, "SYNC");  ring2 = &make<LedToggle> (s, ParamID::ring2, "RING");
         sync3 = &make<LedToggle> (s, ParamID::sync3, "SYNC");  ring3 = &make<LedToggle> (s, ParamID::ring3, "RING");
         lo4   = &make<LedToggle> (s, ParamID::osc4Lo, "LO");   kbd4  = &make<LedToggle> (s, ParamID::osc4Kbd, "KBD");
@@ -156,6 +195,8 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         addAndMakeVisible (keyboard);
 
         layout();
+        updateSourceUi();
+        view.refresh();
         updateEnabled();
         startTimerHz (24);
     }
@@ -175,6 +216,60 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem (proc.getProgramName (i), i + 1);
         presetBox.setSelectedItemIndex (proc.getCurrentProgram(), juce::dontSendNotification);
         lastProgram = proc.getCurrentProgram();
+    }
+
+    int srcType (int o) const
+    {
+        const char* ids[] = { ParamID::src1Type, ParamID::src2Type, ParamID::src3Type, ParamID::src4Type };
+        return (int) std::lround (proc.apvts.getRawParameterValue (ids[o])->load());
+    }
+    int tableIndex() const { return (int) std::lround (proc.apvts.getRawParameterValue (ParamID::srcTable[sel])->load()); }
+
+    void stepTable (int d)
+    {
+        auto* prm = proc.apvts.getParameter (ParamID::srcTable[sel]);
+        const int n = (int) plexis::kNumFactoryTables + 1;      // 30 tables + USER
+        const int idx = (tableIndex() + d + n) % n;
+        prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) idx)); prm->endChangeGesture();
+        repaint (258, Y (200), 570, 24);
+    }
+
+    void startImport()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Importer une table (.wav)", juce::File(), "*.wav;*.WAV");
+        const int src = sel;
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this, src] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f == juce::File()) return;
+            juce::String msg;
+            const bool ok = proc.importWavetable (src, f, msg);
+            view.setStatus (ok ? msg : "ERREUR : " + msg, ! ok);
+        });
+    }
+
+    // Visibilité des contrôles selon la source éditée et son type
+    void updateSourceUi()
+    {
+        for (int o = 0; o < 4; ++o)
+        {
+            const bool s = (o == sel), wt = srcType (o) == 1;
+            typeBox[o]->setVisible (s);
+            tableBox[o]->setVisible (s && wt);
+            wtPos[o]->setVisible (s && wt); wtPhase[o]->setVisible (s && wt); wtSmooth[o]->setVisible (s && wt); wtChar[o]->setVisible (s && wt);
+            wave[o]->setVisible (s && ! wt); shape[o]->setVisible (s && ! wt); pwm[o]->setVisible (s && ! wt);
+            range[o]->setVisible (s); level[o]->setVisible (s); on[o]->setVisible (s);
+            if (freq[o]) freq[o]->setVisible (s);
+            lastType[o] = srcType (o);
+        }
+        const bool wtSel = srcType (sel) == 1;
+        view.setVisible (wtSel); tPrev.setVisible (wtSel); tNext.setVisible (wtSel); importBtn.setVisible (wtSel);
+        sync2->setVisible (sel == 1); ring2->setVisible (sel == 1);
+        sync3->setVisible (sel == 2); ring3->setVisible (sel == 2);
+        lo4->setVisible (sel == 3);   kbd4->setVisible (sel == 3);
+        tabs.setSelected (sel); tabs.repaint();
+        repaint (247, 98 - kOff, 592, 486);
     }
 
     // LEGATO n'a de sens qu'en MONO
@@ -197,21 +292,29 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         transpose->setBounds (31, Y (504), 74, 23);
         bend->setBounds (150, Y (504), 74, 23);
 
-        // OSCILLATOR BANK
-        const float cy[] = { 192, 280, 368, 456 };
+        // OSCILLATORS
+        tabs.setBounds (259, Y (134), 568, 26);
+        tPrev.setBounds (380, Y (168), 28, 22);  tNext.setBounds (616, Y (168), 28, 22);
+        importBtn.setBounds (712, Y (168), 115, 22);
+        view.setBounds (259, Y (200), 340, 176);
         for (int o = 0; o < 4; ++o)
         {
-            range[o]->place (355, Y (cy[o]), 44, 90);
-            if (freq[o]) freq[o]->place (425, Y (cy[o]), 46, 100);
-            wave[o]->setBounds (512, Y (cy[o] - 22), 66, 44);
-            shape[o]->place (665, Y (cy[o]), 44, 90);
-            level[o]->place (735, Y (cy[o]), 46, 90);
-            on[o]->setBounds (783, Y (cy[o] - 9), RockerSwitch::kW, RockerSwitch::kH + 18);
-            pwm[o]->setBounds (259, Y (cy[o] - 8), 70, 14);
+            typeBox[o]->setBounds (259, Y (168), 112, 22);
+            tableBox[o]->setBounds (412, Y (168), 200, 22);
+            wtPos[o]->place (660, Y (236), 48, 100);   wtPhase[o]->place (775, Y (236), 48, 100);
+            wtSmooth[o]->place (660, Y (330), 48, 100);
+            wtChar[o]->setBounds (735, Y (322), 92, 44);
+            wave[o]->setBounds (259, Y (222), 66, 44);
+            shape[o]->place (375, Y (252), 54, 90);
+            pwm[o]->setBounds (259, Y (282), 70, 14);
+            range[o]->place (345, Y (452), 44, 90);
+            if (freq[o]) freq[o]->place (430, Y (452), 46, 100);
+            level[o]->place (515, Y (452), 46, 90);
+            on[o]->setBounds (560, Y (443), RockerSwitch::kW, RockerSwitch::kH + 18);
         }
-        sync2->setBounds (259, Y (290), 70, 14);  ring2->setBounds (259, Y (308), 70, 14);
-        sync3->setBounds (259, Y (378), 70, 14);  ring3->setBounds (259, Y (396), 70, 14);
-        lo4->setBounds (259, Y (466), 70, 14);    kbd4->setBounds (259, Y (484), 70, 14);
+        sync2->setBounds (650, Y (436), 70, 14);  ring2->setBounds (650, Y (458), 70, 14);
+        sync3->setBounds (650, Y (436), 70, 14);  ring3->setBounds (650, Y (458), 70, 14);
+        lo4->setBounds (650, Y (436), 70, 14);    kbd4->setBounds (650, Y (458), 70, 14);
         pwmSource->setBounds (259, Y (534), 146, 40);
         pwmInt->place (480, Y (541), 34, 90);
         lfo2->place (570, Y (541), 34, 90);
@@ -287,6 +390,10 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         pitchWheel->setValueFromHost (0.5f + 0.5f * proc.getShownPitchBend());
         modWheel->setValueFromHost (proc.getShownModWheel());
         updateEnabled();
+        for (int o = 0; o < 4; ++o) if (srcType (o) != lastType[o]) { updateSourceUi(); tabs.repaint(); break; }
+        view.refresh(); view.tickStatus();
+        if (srcType (sel) == 1) { const int ti = tableIndex(); if (ti != lastTableIdx) { lastTableIdx = ti; repaint (640, Y (168), 70, 22); } }
+        else if (wave[sel]->getIndex() != lastWave) { lastWave = wave[sel]->getIndex(); repaint (450, Y (204), 380, 176); }
         if (filterType->getIndex() != lastFilter) { lastFilter = filterType->getIndex(); repaint (1025, Y (181), 70, 20); }
     }
 
@@ -339,8 +446,8 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         g.setColour (topBar); g.fillRect (0.0f, 0.0f, W, 62.0f);
         g.setColour (accent); g.fillRect (0.0f, 61.0f, W, 2.0f);
         text (g, "PLEXIS LABS", 24, 10, 200, 14, 11.5f, accent, juce::Justification::centredLeft, true, 0.12f);
-        text (g, "WOLFY WAVE", 23, 20, 170, 40, 38.0f, juce::Colour (0xfff2f5ff), juce::Justification::centredLeft, true, 0.04f);
-        text (g, "4-OSC POLYPHONIC ANALOG SYNTHESIZER", 190, 29, 480, 20, 13.0f, textDim, juce::Justification::centredLeft, false, 0.08f);
+        text (g, "WOLFY WAVE", 23, 20, 330, 40, 38.0f, juce::Colour (0xfff2f5ff), juce::Justification::centredLeft, true, 0.04f);
+        text (g, "4-SOURCE POLYPHONIC WAVETABLE SYNTHESIZER", 372, 29, 480, 20, 13.0f, textDim, juce::Justification::centredLeft, false, 0.08f);
         text (g, "PRESET", 760, 17, 84, 30, 13.0f, textDim, juce::Justification::centredRight, false);
         text (g, "VOICES", 1557, 12, 80, 16, 12.0f, textDim, juce::Justification::centredLeft, true);
         for (int i = 0; i < 12; ++i)
@@ -355,7 +462,7 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         g.addTransform (juce::AffineTransform::translation (0.0f, -(float) kOff));
 
         drawPanel (g, { 20, 98, 215, 486 }, "CONTROLLERS");
-        drawPanel (g, { 247, 98, 592, 486 }, "OSCILLATOR BANK");
+        drawPanel (g, { 247, 98, 592, 486 }, "OSCILLATORS");
         drawPanel (g, { 851, 98, 150, 486 }, "MIXER");
         drawPanel (g, { 1013, 98, 408, 346 }, "MODIFIERS");
         drawPanel (g, { 1433, 98, 200, 346 }, "VOICES");
@@ -370,18 +477,39 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         ctext (g, "TRANSPOSE", 68, 531, 90, 11.0f, PlexisTheme::text, true, 0.04f);
         ctext (g, "BEND", 187, 531, 74, 11.0f, PlexisTheme::text, true, 0.04f);
 
-        // ---- OSCILLATOR BANK ----------------------------------------------------------------
-        const char* cols[] = { "RANGE", "FREQUENCY", "WAVEFORM", "SHAPE", "LEVEL", "ON" };
-        const float colX[] = { 355, 425, 545, 665, 735, 803 };
-        for (int i = 0; i < 6; ++i) ctext (g, cols[i], colX[i], 133, 100, 12.0f, textDim, true, 0.04f);
-        const float cy[] = { 192, 280, 368, 456 };
-        for (int o = 0; o < 4; ++o)
-            text (g, "OSC " + juce::String (o + 1), 259, cy[o] - 31, 80, 22, 16.0f, PlexisTheme::text, juce::Justification::centredLeft);
-        ctext (g, u8 ("TUNING"), 425, cy[0] - 10, 80, 10.5f, textDim, false);
-        ctext (g, u8 ("REFERENCE"), 425, cy[0] + 3, 80, 10.5f, textDim, false);
-        g.setColour (panelEdge.withAlpha (0.8f));
-        for (int o = 1; o < 4; ++o) g.fillRect (258.0f, cy[o] - 44.0f, 570.0f, 1.0f);
-        g.fillRect (258.0f, 500.0f, 570.0f, 1.0f);
+        // ---- OSCILLATORS --------------------------------------------------------------------------
+        {
+            const bool wt = srcType (sel) == 1;
+            if (wt)
+            {
+                const int ti = tableIndex();
+                const juce::String cnt = ti < plexis::kNumFactoryTables ? juce::String (ti + 1).paddedLeft ('0', 2) + " / " + juce::String (plexis::kNumFactoryTables) : juce::String ("USER");
+                ctext (g, cnt, 678, 179, 60, 12.0f, accentText, true, 0.04f);
+                text (g, "CHARACTER", 735, 300, 92, 16, 10.5f, textDim, juce::Justification::centredLeft, true, 0.04f);
+            }
+            else
+            {
+                ctext (g, "WAVEFORM", 292, 207, 100, 11.0f, textDim, true, 0.04f);
+                ctext (g, "SHAPE", 375, 207, 100, 11.0f, textDim, true, 0.04f);
+                const R box (450.0f, Y (204) + (float) kOff, 377.0f, 172.0f);
+                g.setColour (lcdBg); g.fillRoundedRectangle (box, 5.0f);
+                g.setColour (panelEdge); g.drawRoundedRectangle (box.reduced (0.5f), 5.0f, 1.0f);
+                g.setColour (juce::Colour (0xff1b2d4d));
+                for (int i = 1; i < 4; ++i) g.fillRect (box.getX() + 8, box.getY() + box.getHeight() * (float) i / 4.0f, box.getWidth() - 16, 1.0f);
+                auto path = makeSvgPath (waveSvg (wave[sel]->getIndex()), box.reduced (40.0f, 34.0f));
+                g.setColour (accent.withAlpha (0.25f)); g.strokePath (path, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.setColour (accentText); g.strokePath (path, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+            g.setColour (panelEdge.withAlpha (0.8f)); g.fillRect (258.0f, 402.0f, 570.0f, 1.0f);
+            text (g, "OSC " + juce::String (sel + 1), 259, 407, 80, 18, 13.0f, PlexisTheme::text, juce::Justification::centredLeft);
+            ctext (g, "RANGE", 345, 421, 100, 11.0f, textDim, true, 0.04f);
+            ctext (g, "LEVEL", 515, 421, 100, 11.0f, textDim, true, 0.04f);
+            ctext (g, "ON", 580, 421, 60, 11.0f, textDim, true, 0.04f);
+            if (sel > 0) ctext (g, "FREQUENCY", 430, 421, 100, 11.0f, textDim, true, 0.04f);
+            else { ctext (g, "TUNING", 430, 441, 80, 10.5f, textDim, false); ctext (g, "REFERENCE", 430, 454, 80, 10.5f, textDim, false); }
+            if (sel == 1 || sel == 2) ctext (g, "OSC 1 MASTER", 685, 421, 100, 11.0f, textDim, true, 0.04f);
+        }
+        g.setColour (panelEdge.withAlpha (0.8f)); g.fillRect (258.0f, 500.0f, 570.0f, 1.0f);
         text (g, u8 ("PWM \xc2\xb7 SHAPE MOD"), 259, 508, 200, 18, 11.5f, accentText, juce::Justification::centredLeft, true, 0.06f);
         g.setColour (panelEdge); g.fillRect (625.0f, 508.0f, 1.0f, 66.0f);
         text (g, "X-MOD", 645, 508, 120, 18, 11.5f, accentText, juce::Justification::centredLeft, true, 0.06f);
@@ -450,6 +578,13 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
     NoiseColorStrip* noiseColor{};
     Wheel *pitchWheel{}, *modWheel{};
     LevelMeter meterL, meterR;
+    SourceTabs tabs; WavetableView view; ActionButton importBtn { "IMPORT WAV" };
+    ChevronButton tPrev { true }, tNext { false };
+    LcdChoice *typeBox[4] {}, *tableBox[4] {};
+    Knob *wtPos[4] {}, *wtPhase[4] {}, *wtSmooth[4] {};
+    RadioGrid* wtChar[4] {};
+    std::unique_ptr<juce::FileChooser> chooser;
+    int sel = 0, lastType[4] { -1, -1, -1, -1 }, lastTableIdx = -1, lastWave = -1;
     float shownL = 0.0f, shownR = 0.0f;
 
     juce::ComboBox presetBox;

@@ -3,6 +3,7 @@
 //  Parameters.cpp
 // =============================================================================
 #include "Parameters.h"
+#include "dsp/wavetable/FactoryTables.h"
 
 using namespace juce;
 using APF = AudioParameterFloat;
@@ -111,6 +112,17 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         const String n (names[o]);
         // 0 = VA, 1 = WAVETABLE (rendu à partir de M3 ; silencieux d'ici là)
         l.add (choice (types[o],  (n + " Source Type").toRawUTF8(), StringArray { "VA", "WAVETABLE" }, 0));
+        {   // source Wavetable : table (0..29 usine, 30 = importée), position dans la table, phase, SMOOTH, caractère
+            StringArray tableNames;
+            for (int t = 0; t < plexis::kNumFactoryTables; ++t) tableNames.add (plexis::factoryTableName (t));
+            tableNames.add ("USER");
+            l.add (choice (ParamID::srcTable[o], (n + " WT Table").toRawUTF8(), tableNames, 1));
+            l.add (pct    (ParamID::srcPosition[o], (n + " WT Position").toRawUTF8(), 0.0f));
+            l.add (std::make_unique<APF> (ParameterID { ParamID::srcPhase[o], 1 }, (n + " WT Phase").toRawUTF8(), NormalisableRange<float> (0.0f, 360.0f, 1.0f), 0.0f,
+                                          AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v)) + u8 ("\xc2\xb0"); })));
+            l.add (pct    (ParamID::srcSmooth[o], (n + " WT Smooth").toRawUTF8(), 0.8f));
+            l.add (choice (ParamID::srcCharacter[o], (n + " WT Character").toRawUTF8(), StringArray { "SMOOTH", "PPG" }, 0));
+        }
         l.add (choice (ranges[o], (n + " Range").toRawUTF8(), C::ranges, defRange[o]));
         l.add (choice (waves[o],  (n + " Waveform").toRawUTF8(), C::waves, defWave[o]));
         l.add (pct (shapes[o], (n + " Shape").toRawUTF8(), defShape[o]));
@@ -206,6 +218,9 @@ const std::vector<const char*>& allParameterIds()
         tune, glide, glideOn, modMix, oscMod, osc4Ctrl, bendRange, transpose,
         lfoWave, lfoSync, lfoRate, lfoDelay,
         src1Type, src2Type, src3Type, src4Type,
+        srcTable[0], srcTable[1], srcTable[2], srcTable[3], srcPosition[0], srcPosition[1], srcPosition[2], srcPosition[3],
+        srcPhase[0], srcPhase[1], srcPhase[2], srcPhase[3], srcSmooth[0], srcSmooth[1], srcSmooth[2], srcSmooth[3],
+        srcCharacter[0], srcCharacter[1], srcCharacter[2], srcCharacter[3],
         osc1Range, osc2Range, osc3Range, osc4Range, osc1Wave, osc2Wave, osc3Wave, osc4Wave,
         osc1Shape, osc2Shape, osc3Shape, osc4Shape, osc1Level, osc2Level, osc3Level, osc4Level,
         osc1On, osc2On, osc3On, osc4On, osc1Pwm, osc2Pwm, osc3Pwm, osc4Pwm,
@@ -239,8 +254,22 @@ void fillSynthParams (const ParamPointers& pp, plexis::SynthParams& sp, double b
     {
         sp.osc[o].range = i (ranges[o]);
         sp.osc[o].src.type = (SourceType) juce::jlimit (0, kNumSourceTypes - 1, i (srcTypes[o]));
-        sp.osc[o].setWave ((Waveform) i (waves[o]));
-        sp.osc[o].setShape (f (shapes[o]));
+        if (sp.osc[o].src.type == SourceType::Wavetable)
+        {
+            auto& q = sp.osc[o].src.p;
+            q[WavetableParam::Position]  = f (ParamID::srcPosition[o]);
+            q[WavetableParam::Phase]     = f (ParamID::srcPhase[o]);
+            q[WavetableParam::Smooth]    = f (ParamID::srcSmooth[o]);
+            q[WavetableParam::Character] = (float) i (ParamID::srcCharacter[o]);
+            q[WavetableParam::Table]     = (float) i (ParamID::srcTable[o]);
+            // WARP MODE / WARP AMT : livraison C (valeurs neutres)
+            q[WavetableParam::WarpMode] = 0.0f; q[WavetableParam::WarpAmt] = 0.0f;
+        }
+        else
+        {
+            sp.osc[o].setWave ((Waveform) i (waves[o]));
+            sp.osc[o].setShape (f (shapes[o]));
+        }
         sp.osc[o].level = f (levels[o]);
         sp.osc[o].on    = b (ons[o]);
         sp.osc[o].pwm   = b (pwms[o]);

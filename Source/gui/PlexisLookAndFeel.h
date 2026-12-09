@@ -1,7 +1,7 @@
 // =============================================================================
 //  PLEXIS Labs — LookAndFeel Wolfy Wave (hérité de Monty, palette cyan prévue en M6)
 //  Toutes les couleurs sont regroupées dans PlexisTheme.
-//  Identité bleue : panneau marine #1b2a68, accent #4d8dff, boutons crème, voyants rouges.
+//  Identité cyan : panneau nuit #101c33, accent #19d9ff, boutons crème, voyants rouges.
 // =============================================================================
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -9,27 +9,27 @@
 namespace PlexisTheme
 {
     using juce::Colour;
-    inline const Colour bgTop        { 0xff0e1535 };
-    inline const Colour bgBottom     { 0xff070a1b };
-    inline const Colour panel        { 0xff1b2a68 };
-    inline const Colour panelEdge    { 0xff33479a };
+    inline const Colour bgTop        { 0xff0a1426 };
+    inline const Colour bgBottom     { 0xff04070f };
+    inline const Colour panel        { 0xff101c33 };
+    inline const Colour panelEdge    { 0xff25406b };
     inline const Colour panelShadow  { 0xff000000 };
-    inline const Colour headerStrip  { 0xff0f1a47 };
-    inline const Colour topBar       { 0xff0a1030 };
-    inline const Colour accent       { 0xff4d8dff };   // bleu PLEXIS / Monty
-    inline const Colour accentText   { 0xff8db8ff };   // titres, valeurs
-    inline const Colour accentDim    { 0xff1d3f99 };
-    inline const Colour text         { 0xffeef1ff };
-    inline const Colour textDim      { 0xffaab6e8 };
-    inline const Colour textGrey     { 0xff7684c0 };   // libellé grisé (LEGATO en POLY)
-    inline const Colour track        { 0xff0e1640 };
+    inline const Colour headerStrip  { 0xff091224 };
+    inline const Colour topBar       { 0xff050912 };
+    inline const Colour accent       { 0xff19d9ff };   // cyan Wolfy Wave
+    inline const Colour accentText   { 0xff7fe8ff };   // titres, valeurs
+    inline const Colour accentDim    { 0xff0b5f78 };
+    inline const Colour text         { 0xffeaf6ff };
+    inline const Colour textDim      { 0xff8fa6c4 };
+    inline const Colour textGrey     { 0xff5f7596 };   // libellé grisé (LEGATO en POLY)
+    inline const Colour track        { 0xff0a1526 };
     inline const Colour ledOff       { 0xff2a1b2e };
     inline const Colour ledOn        { 0xffff3d2e };
     inline const Colour ledOnLight   { 0xffff8a74 };
-    inline const Colour lcdBg        { 0xff070b20 };
-    inline const Colour lcdText      { 0xffa8d4ff };
-    inline const Colour pointer      { 0xff1a2146 };
-    inline const Colour rockerBg     { 0xff0c1236 };
+    inline const Colour lcdBg        { 0xff040810 };
+    inline const Colour lcdText      { 0xffa8eeff };
+    inline const Colour pointer      { 0xff0e1a30 };
+    inline const Colour rockerBg     { 0xff070e1e };
     inline const Colour woodLight    { 0xff6b4428 };
     inline const Colour woodMid      { 0xff4a2c18 };
     inline const Colour woodDark     { 0xff3a2112 };

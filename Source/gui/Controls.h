@@ -133,7 +133,7 @@ public:
         g.setColour (juce::Colours::black); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
         const bool on = getToggleState();
         auto thumb = juce::Rectangle<float> (on ? 19.0f : 2.0f, 2.0f, 19.0f, 14.0f);
-        juce::ColourGradient grad (on ? juce::Colour (0xffcfe0ff) : juce::Colour (0xff7a82a8), thumb.getX(), thumb.getY(),
+        juce::ColourGradient grad (on ? juce::Colour (0xffd2f8ff) : juce::Colour (0xff7a82a8), thumb.getX(), thumb.getY(),
                                    on ? accent : juce::Colour (0xff3b4166), thumb.getX(), thumb.getBottom(), false);
         g.setGradientFill (grad); g.fillRoundedRectangle (thumb, 3.0f);
         if (hover) { g.setColour (juce::Colours::white.withAlpha (0.1f)); g.fillRoundedRectangle (thumb, 3.0f); }
@@ -360,12 +360,12 @@ public:
         if (on)
         {
             g.setColour (accent.withAlpha (0.35f)); g.fillRoundedRectangle (r.expanded (3.0f), 6.0f);
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffcfe0ff), 0, r.getY(), accent, 0, r.getBottom(), false));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd2f8ff), 0, r.getY(), accent, 0, r.getBottom(), false));
         }
         else g.setColour (headerStrip.brighter (hover ? 0.15f : 0.0f));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (juce::Colours::black); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
-        g.setColour (on ? juce::Colour (0xff0a1030) : textDim); g.setFont (font (15.0f));
+        g.setColour (on ? juce::Colour (0xff050912) : textDim); g.setFont (font (15.0f));
         g.drawText (label, getLocalBounds(), juce::Justification::centred);
     }
 private:
@@ -430,8 +430,8 @@ public:
         using namespace PlexisTheme;
         auto r = getLocalBounds().toFloat();
         // nervures : bandes 4 px sombres / 2 px claires
-        g.setColour (juce::Colour (0xff10163a)); g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (juce::Colour (0xff2a3770));
+        g.setColour (juce::Colour (0xff0a1424)); g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colour (0xff1b3052));
         for (float y = r.getY() + 4.0f; y < r.getBottom() - 1.0f; y += 6.0f) g.fillRect (r.getX() + 1.0f, y, r.getWidth() - 2.0f, 2.0f);
         g.setColour (juce::Colours::black); g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
         // repère bleu
@@ -482,7 +482,7 @@ public:
         g.setColour (rockerBg); g.fillRoundedRectangle (r, 3.0f);
         auto inner = r.reduced (1.0f);
         auto fill = inner.withTop (inner.getBottom() - inner.getHeight() * level);
-        juce::ColourGradient gr (juce::Colour (0xffcfe0ff), 0, inner.getY(), juce::Colour (0xff1d3f99), 0, inner.getBottom(), false);
+        juce::ColourGradient gr (juce::Colour (0xffd2f8ff), 0, inner.getY(), juce::Colour (0xff0b5f78), 0, inner.getBottom(), false);
         gr.addColour (0.3, accent);
         g.saveState(); g.reduceClipRegion (fill.toNearestInt()); g.setGradientFill (gr); g.fillRect (inner); g.restoreState();
         g.setColour (juce::Colours::black); g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.0f);

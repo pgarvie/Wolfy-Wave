@@ -1,9 +1,9 @@
-# Wolfy Wave — PLEXIS Labs (v0.2.0, jalon M2)
+# Wolfy Wave — PLEXIS Labs (v0.4.0, livraison B : panneau OSCILLATORS)
 
 Synthétiseur polyphonique **VA + wavetable à 4 sources** (cible v1.0) ; hérité du moteur de Monty, synthé virtuel analogique à **4 oscillateurs** (VST3 Windows + Standalone), JUCE 8.0.4 + CMake.
 Dérivé de Monty v1.0.0 (lui-même dérivé de BOB v1.0.0) : moteur DSP en en-têtes C++ purs (`Source/dsp`, espace de noms `plexis`), testable sans JUCE.
 
-**Statut : M2 (interface de source, registre, paramètres génériques, état versionné).** Le son est identique à Monty (vérifié bit à bit) ; la wavetable arrive aux jalons M3–M4.
+**Statut : livraison A (moteur wavetable, 30 tables d'usine, import .wav) — sans interface graphique dédiée : les paramètres `srcN…` se pilotent par l'automation du DAW ou l'interface générique ; le volet OSCILLATORS (maquette) est la livraison B.** Le son VA est identique à Monty (vérifié bit à bit).
 Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 
 ## Construction
@@ -27,10 +27,32 @@ Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 - `dsp/SourceTypes.h` : registre des types (Analog, Wavetable ; Fm / Sample / Additive / Physical réservés), descripteurs P1–P8 (nom, plage, unité, affichage), `SourceSettings` (type + P1–P8 + bloc de données), compteurs 2/2/3 et routage « tout en parallèle » en placemark.
 - `dsp/AnalogSource.h` : moteur VA de Monty derrière l'interface (P1 = forme, P2 = SHAPE). `dsp/OscSource.h` : emplacement de source d'une rangée (type réservé = silence).
 - `Voice::render` : trois passes par blocs (contrôle, sources dans l'ordre de dépendance OSC 4 → 1 → 2 → 3, mélange/filtre/VCA). Sortie identique bit à bit à Monty sur 48 patchs, tailles de bloc hôte indépendantes.
-- Plugin : paramètres `src1Type`..`src4Type` (VA / WAVETABLE ; WAVETABLE muet jusqu'à M3), état `stateVersion = 2` avec `migrateState`.
+- Plugin : paramètres `src1Type`..`src4Type` (VA / WAVETABLE), état `stateVersion = 3` avec `migrateState`.
+
+## Wavetable (livraison A)
+- **Table** = 64 trames × 2048 échantillons. Chaque trame est analysée par FFT et resynthétisée en **11 mipmaps** limités en bande (1023 → 1 harmonique) : aucun repliement quand la note monte. Lecture par interpolation cubique ; composante continue supprimée.
+- **Paramètres par source** (ids `srcNTable`, `srcNPosition`, `srcNPhase`, `srcNSmooth`, `srcNCharacter`, `srcNType` = WAVETABLE) : TABLE (0–29 usine, 30 = USER), POSITION (trame 0–63), PHASE, SMOOTH, caractère SMOOTH | PPG. WARP (Bend ±, Sync, PWM) et WARP AMT : livraison C.
+- **SMOOTH** : fraction f entre deux trames → mélange t = clamp(0,5 + (f − 0,5) / SMOOTH). 100 % = fondu linéaire ; 0 % = saut net à mi-chemin.
+- **PPG** : trame la plus proche (pas d'interpolation entre trames), phase tenue par paliers de 1/128 de cycle, amplitude 8 bits. Le crénelage vient de cette quantification.
+- **SYNC** : une source WT est maître de SYNC/RING comme les autres. Esclave, la remise de phase est brute, sans correction de discontinuité (livraison C, avec tests d'aliasing dédiés).
+- **Tables d'usine** (générées par code, crête 0,9 par trame) : BASIC (SINE > SAW, SINE > SQUARE, SAW > SQUARE, TRIANGLE > SAW, ODD > EVEN), PWM (PULSE WIDTH, PWM SAW), VOICE (VOWELS AEIOU, CHOIR), HARM (OVERTONE SWEEP, ORGAN, SPECTRAL TILT), FILTER (LOWPASS SWEEP, BANDPASS SWEEP, FORMANT PEAK), FM (FM 1:2, FM 1:3, FM 2:3, BELL, METAL), DIGITAL (FOLD SINE, FOLD TRIANGLE, TANH DRIVE, BITCRUSH, DECIMATE, PHASE WARP, SYNC SAW, RING SINE), PPG (RANDOM SPECTRA, PPG ANCHORS).
+- **Import .wav** (`WolfyWaveProcessor::importWavetable`, interface : livraison B) — la table importée devient « USER » de la source choisie et est **sauvegardée dans l'état du plugin**.
+  - Formats : PCM 8 / 16 / 24 / 32 bits, flottant 32 / 64 bits ; mono ou multicanal (mélange moyen) ; toute fréquence d'échantillonnage.
+  - Taille de trame : chunk `clm ` (Serum) s'il existe (puissance de 2, 64–8192) ; sinon un fichier de 4096 échantillons ou plus est découpé en trames de 2048 (le reste final < 2048 est ignoré) ; un fichier plus court est un **seul cycle** rééchantillonné à 2048.
+  - Chaque trame est ramenée à 2048 échantillons (FFT si la longueur est une puissance de 2, interpolation cubique sinon). N trames sources → 64 par interpolation linéaire entre trames voisines (1 cycle → 64 copies ; plus de 64 → sous-échantillonnage).
+  - Continu supprimé par trame ; normalisation globale à une crête de 0,9 (dynamique relative entre trames conservée).
+- **Démo audio** : `tools/render_wavetable_demo.cpp` rend un balayage de POSITION sur 7 tables, puis deux passages en mode PPG.
+- **Tests** : `tests/dsp_tests.cpp` (moteur, sans JUCE) et `tests/headless_processor_test.cpp` (processeur : chargement des tables, import, état ; `-DWOLFY_BUILD_HEADLESS_TEST=ON`).
+
+## Panneau OSCILLATORS (livraison B)
+- Palette cyan (PlexisTheme) ; panneau « OSCILLATORS » avec 4 onglets de source (« 1 · VA » … « 4 · WAVETABLE »), le contrôle de type et les réglages communs (RANGE, FREQUENCY, LEVEL, ON, SYNC/RING ou LO/KBD) de la source sélectionnée.
+- Source VA : forme d'onde, SHAPE, PWM + aperçu de la forme. Source WAVETABLE : ◀ table ▶ (30 tables + USER), compteur NN / 30, IMPORT WAV, affichage 3D (cascade) avec trame courante, barre FRAME n / 64 (glisser dans l'affichage = POSITION), POSITION, PHASE, SMOOTH, CHARACTER SMOOTH | PPG.
+- WARP (livraison C) et matrice de modulation (livraison D) ne sont pas affichés tant qu'ils ne fonctionnent pas.
+- La source sélectionnée est mémorisée dans l'état (`uiSource`).
+- Outil de contrôle visuel : `WolfyRenderUi` (option `WOLFY_BUILD_HEADLESS_TEST`) écrit l'interface en PNG.
 
 ## Identité du plugin
-PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 2`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
+PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 3`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
 
 ## Feuille de route (non implémentée, mais non bloquée)
 `Source/dsp/OscSource.h` est la jonction de sources interchangeables (`OscSourceKind::Analog` pour l'instant) : wavetable, PCM puis FM s'y brancheront par oscillateur. Séquenceur / arpégiateur : phase 2.

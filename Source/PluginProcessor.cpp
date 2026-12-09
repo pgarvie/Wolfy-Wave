@@ -11,6 +11,81 @@ WolfyWaveProcessor::WolfyWaveProcessor()
       apvts (*this, nullptr, "WolfyWaveState", createParameterLayout())
 {
     for (auto* id : allParameterIds()) pointers.add (apvts, id);
+    for (int o = 0; o < plexis::kNumOscillators; ++o) apvts.addParameterListener (ParamID::srcTable[o], this);
+    requestTablesFromParameters();
+    loader.startThread();
+}
+
+WolfyWaveProcessor::~WolfyWaveProcessor()
+{
+    for (int o = 0; o < plexis::kNumOscillators; ++o) apvts.removeParameterListener (ParamID::srcTable[o], this);
+    loader.signalThreadShouldExit();
+    loader.notify();
+    loader.stopThread (3000);
+}
+
+// ---- Tables wavetable ---------------------------------------------------------------
+void WolfyWaveProcessor::requestTablesFromParameters()
+{
+    for (int o = 0; o < plexis::kNumOscillators; ++o)
+        requestedTable[o].store ((int) std::lround (pointers.get (ParamID::srcTable[o])));
+}
+
+void WolfyWaveProcessor::parameterChanged (const juce::String& id, float value)
+{
+    for (int o = 0; o < plexis::kNumOscillators; ++o)
+        if (id == ParamID::srcTable[o]) { requestedTable[o].store ((int) std::lround (value)); loader.notify(); return; }
+}
+
+// Publie, pour chaque source, la table demandée (construction éventuelle ~20 ms : jamais sur le fil audio)
+void WolfyWaveProcessor::syncTables()
+{
+    for (int o = 0; o < plexis::kNumOscillators; ++o)
+    {
+        const int want = requestedTable[o].load();
+        const plexis::WaveTable* t = nullptr;
+        {
+            std::lock_guard<std::mutex> g (tableMutex);
+            if (want == loadedTable[o]) continue;
+        }
+        if (want >= 0 && want < plexis::kNumFactoryTables) t = plexis::WavetableLibrary::instance().factory (want);
+        std::lock_guard<std::mutex> g (tableMutex);
+        if (want >= plexis::kNumFactoryTables) t = userTable[o].get();     // « USER » : table importée (nulle = silence)
+        sourceData[o].wavetable.store (t, std::memory_order_release);
+        loadedTable[o] = want;
+    }
+}
+
+juce::String WolfyWaveProcessor::getUserTableName (int source) const
+{
+    std::lock_guard<std::mutex> g (tableMutex);
+    return juce::isPositiveAndBelow (source, plexis::kNumOscillators) ? userName[source] : juce::String();
+}
+
+bool WolfyWaveProcessor::importWavetable (int source, const juce::File& file, juce::String& message)
+{
+    if (! juce::isPositiveAndBelow (source, plexis::kNumOscillators)) { message = "Source invalide."; return false; }
+    juce::MemoryBlock bytes;
+    if (! file.loadFileAsData (bytes) || bytes.getSize() == 0) { message = "Lecture impossible : " + file.getFileName(); return false; }
+    auto r = plexis::importWavetableFromWav (static_cast<const uint8_t*> (bytes.getData()), bytes.getSize());
+    if (! r.ok) { message = juce::String::fromUTF8 (r.error.c_str()); return false; }
+
+    auto table = plexis::buildWaveTable (file.getFileNameWithoutExtension().toUpperCase().toStdString(), r.frames);
+    if (table == nullptr) { message = "Construction de la table impossible."; return false; }
+    {
+        std::lock_guard<std::mutex> g (tableMutex);
+        if (userTable[source] != nullptr) retiredTables.push_back (userTable[source]);   // le fil audio peut encore la lire
+        userTable[source] = table;
+        userFrames[source] = std::move (r.frames);
+        userName[source] = file.getFileNameWithoutExtension();
+        if (requestedTable[source].load() >= plexis::kNumFactoryTables)
+        { sourceData[source].wavetable.store (table.get(), std::memory_order_release); }
+    }
+    if (auto* prm = apvts.getParameter (ParamID::srcTable[source])) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) plexis::kNumFactoryTables));
+    requestedTable[source].store (plexis::kNumFactoryTables);
+    loader.notify();
+    message = juce::String::fromUTF8 (r.info.c_str());
+    return true;
 }
 
 bool WolfyWaveProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -22,6 +97,8 @@ bool WolfyWaveProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 void WolfyWaveProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     scratchR.assign ((size_t) juce::jmax (samplesPerBlock, 4096), 0.0f);
+    requestTablesFromParameters();
+    syncTables();                                  // les tables sélectionnées sont prêtes avant le premier bloc
     engine.prepare ((float) sampleRate);
     setLatencySamples (plexis::SynthEngine::getLatencySamples());
     keyboardState.reset();
@@ -59,6 +136,7 @@ void WolfyWaveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (auto b = pos->getBpm()) bpm = *b;
 
     fillSynthParams (pointers, synthParams, bpm);
+    for (int o = 0; o < plexis::kNumOscillators; ++o) synthParams.osc[o].src.data = &sourceData[o];
     engine.setParams (synthParams);
 
     // molettes de l'interface
@@ -130,6 +208,16 @@ void WolfyWaveProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("program", currentProgram, nullptr);
     state.setProperty ("stateVersion", kStateVersion, nullptr);   // état versionné dès la v1 (migrations futures : M2+)
+    {   // tables importées : trames en float32 (base64), sauvegardées avec le preset du DAW
+        std::lock_guard<std::mutex> g (tableMutex);
+        for (int o = 0; o < plexis::kNumOscillators; ++o)
+            if (! userFrames[o].empty())
+            {
+                juce::MemoryBlock mb (userFrames[o].data(), userFrames[o].size() * sizeof (float));
+                state.setProperty ("userTable" + juce::String (o), mb.toBase64Encoding(), nullptr);
+                state.setProperty ("userTableName" + juce::String (o), userName[o], nullptr);
+            }
+    }
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -138,6 +226,7 @@ void WolfyWaveProcessor::getStateInformation (juce::MemoryBlock& destData)
 static void migrateState (juce::ValueTree& vt, int fromVersion)
 {
     // 1 -> 2 : ajout de srcNType (défaut VA = comportement de Monty) : rien à convertir.
+    // 2 -> 3 : ajout des paramètres wavetable (valeurs par défaut) et des tables importées : rien à convertir.
     // (les prochaines étapes — M3 : table wavetable, M5 : matrice de modulation — s'ajoutent ici)
     juce::ignoreUnused (fromVersion);
     vt.setProperty ("stateVersion", kStateVersion, nullptr);
@@ -151,7 +240,34 @@ void WolfyWaveProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto vt = juce::ValueTree::fromXml (*xml);
             currentProgram = vt.getProperty ("program", 0);
             migrateState (vt, (int) vt.getProperty ("stateVersion", 1));
+
+            // tables importées : relues puis retirées de l'arbre (elles ne font pas partie des paramètres)
+            for (int o = 0; o < plexis::kNumOscillators; ++o)
+            {
+                const juce::String key = "userTable" + juce::String (o), nameKey = "userTableName" + juce::String (o);
+                std::shared_ptr<const plexis::WaveTable> table; std::vector<float> frames; juce::String name;
+                if (vt.hasProperty (key))
+                {
+                    juce::MemoryBlock mb;
+                    if (mb.fromBase64Encoding (vt.getProperty (key).toString()) && mb.getSize() == (size_t) plexis::kWtFrames * plexis::kWtFrameSize * sizeof (float))
+                    {
+                        frames.assign (static_cast<const float*> (mb.getData()), static_cast<const float*> (mb.getData()) + plexis::kWtFrames * plexis::kWtFrameSize);
+                        name = vt.getProperty (nameKey).toString();
+                        table = plexis::buildWaveTable (name.toUpperCase().toStdString(), frames);
+                    }
+                }
+                vt.removeProperty (key, nullptr); vt.removeProperty (nameKey, nullptr);
+                {
+                    std::lock_guard<std::mutex> g (tableMutex);
+                    if (userTable[o] != nullptr) retiredTables.push_back (userTable[o]);
+                    userTable[o] = table; userFrames[o] = std::move (frames); userName[o] = name;
+                    loadedTable[o] = -1;                       // force la republication
+                }
+            }
             apvts.replaceState (vt);
+            requestTablesFromParameters();
+            syncTables();
+            loader.notify();
 
             for (auto* prm : getParameters())
                 if (! std::isfinite (prm->getValue()))

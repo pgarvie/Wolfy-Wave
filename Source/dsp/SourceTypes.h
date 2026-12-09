@@ -14,6 +14,7 @@
 #pragma once
 #include "DspCommon.h"
 #include "Oscillator.h"
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -112,7 +113,7 @@ inline void formatParamValue (const ParamDescriptor& d, float v, char* buf, int 
 
 // ---- Indices de paramètres par type -------------------------------------------------
 namespace AnalogParam   { constexpr int Waveform = 0, Shape = 1; }
-namespace WavetableParam { constexpr int Position = 0, WarpMode = 1, WarpAmt = 2, Phase = 3, Smooth = 4, Character = 5, Table = 6; }  // réservés (M3/M4)
+namespace WavetableParam { constexpr int Position = 0, WarpMode = 1, WarpAmt = 2, Phase = 3, Smooth = 4, Character = 5, Table = 6; }  // WarpMode / WarpAmt : M4
 
 // ---- Fiche d'un type de source -------------------------------------------------------
 struct SourceTypeInfo
@@ -135,15 +136,15 @@ inline const SourceTypeInfo& sourceTypeInfo (SourceType t)
           { { "Waveform", 0.0f, 5.0f, 2.0f, "", ParamDisplay::Choice, "Triangle|Tri-Saw|Saw|Square|Wide Pulse|Narrow Pulse" },
             { "Shape",    0.0f, 1.0f, 0.0f, "", ParamDisplay::Percent, "" } } },
 
-        // Réservé M3/M4 : paramètres de la maquette (POSITION, WARP MODE/AMT, PHASE, SMOOTH, SMOOTH|PPG, table).
-        { SourceType::Wavetable, "WAVETABLE", "WT", false, true, -1, 7,
+        // Paramètres de la maquette : POSITION, WARP MODE / AMT (M4), PHASE, SMOOTH, SMOOTH | PPG, table.
+        { SourceType::Wavetable, "WAVETABLE", "WT", true, true, -1, 7,
           { { "Position",  0.0f, 1.0f,   0.0f, "", ParamDisplay::Percent, "" },
             { "Warp Mode", 0.0f, 3.0f,   0.0f, "", ParamDisplay::Choice,  "Bend +|Bend -|Sync|PWM" },
             { "Warp Amt",  0.0f, 1.0f,   0.0f, "", ParamDisplay::Percent, "" },
             { "Phase",     0.0f, 360.0f, 0.0f, "", ParamDisplay::Degrees, "" },
             { "Smooth",    0.0f, 1.0f,   0.8f, "", ParamDisplay::Percent, "" },
             { "Character", 0.0f, 1.0f,   0.0f, "", ParamDisplay::Choice,  "Smooth|PPG" },
-            { "Table",     0.0f, 29.0f,  1.0f, "", ParamDisplay::Integer, "" } } },
+            { "Table",     0.0f, 30.0f,  1.0f, "", ParamDisplay::Integer, "" } } },        // 0..29 usine, 30 = table importée
 
         { SourceType::Fm,       "FM",       "FM",  false, false, -1, 0, {} },
         { SourceType::Sample,   "SAMPLE",   "SMP", false, true,  -1, 0, {} },
@@ -154,14 +155,13 @@ inline const SourceTypeInfo& sourceTypeInfo (SourceType t)
     return table[(i < 0 || i >= kNumSourceTypes) ? 0 : i];
 }
 
-// ---- Bloc de données d'une source (table wavetable, échantillon...) --------------------
-// Immuable une fois publié : il est construit hors du fil audio, puis seul son pointeur
-// est transmis au moteur (M3/M4 : tables 64 trames × 2048 échantillons et leurs mipmaps).
+// ---- Bloc de données d'une source (table wavetable ; échantillon, spectre... pour les types futurs) ------
+// Objet à adresse stable, appartenant au plugin. Le contenu pointé est IMMUABLE ; seul le pointeur
+// change, de façon atomique, lorsqu'une nouvelle table est prête (construite hors du fil audio).
+struct WaveTable;
 struct SourceData
 {
-    const float* samples = nullptr;
-    int numFrames = 0;
-    int frameSize = 0;
+    std::atomic<const WaveTable*> wavetable { nullptr };
 };
 
 // ---- Réglages génériques d'une source ---------------------------------------------------

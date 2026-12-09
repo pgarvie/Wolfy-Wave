@@ -1,8 +1,11 @@
 // Tests du moteur DSP de Wolfy Wave (hérité de Monty v1.0.0) avec données synthétiques (sans JUCE).
 // g++ -O2 -std=c++17 -I../Source tests/dsp_tests.cpp -o dsp_tests && ./dsp_tests
 #include "dsp/SynthEngine.h"
+#include "dsp/wavetable/WavetableLibrary.h"
+#include "dsp/wavetable/WavImport.h"
 #include <cstdio>
 #include <vector>
+#include <set>
 #include <complex>
 #include <chrono>
 
@@ -1005,7 +1008,7 @@ static void testSourceInterface()
     const auto& va = sourceTypeInfo (SourceType::Analog);
     const auto& wt = sourceTypeInfo (SourceType::Wavetable);
     CHECK (va.implemented && va.numParams == 2 && va.pwmParam == AnalogParam::Shape, "registre : Analog implemente, 2 parametres, PWM -> SHAPE");
-    CHECK (! wt.implemented && wt.numParams == 7 && wt.usesData && wt.pwmParam == -1, "registre : Wavetable reserve (7 parametres, bloc de donnees, PWM = mode de warp)");
+    CHECK (wt.implemented && wt.numParams == 7 && wt.usesData && wt.pwmParam == -1, "registre : Wavetable implemente (7 parametres, bloc de donnees, PWM = mode de warp)");
     int reserved = 0; for (int t = (int) SourceType::Fm; t < kNumSourceTypes; ++t) reserved += sourceTypeInfo ((SourceType) t).implemented ? 0 : 1;
     CHECK (reserved == 4 && kNumSourceTypes == 6, "registre : FM / Sample / Additive / Physical reserves (%d)", reserved);
     CHECK (countChoices (va.params[0].choices) == 6 && countChoices (wt.params[1].choices) == 4, "descripteurs : listes de choix (6 formes VA, 4 modes de warp)");
@@ -1067,9 +1070,9 @@ static void testSourceInterface()
     // -- type reserve : silence, sans plantage ni NaN, et le reste du patch continue de sonner
     {
         SynthParams p = cleanParams();
-        for (auto& o : p.osc) o.src.type = SourceType::Wavetable;
+        for (auto& o : p.osc) o.src.type = SourceType::Fm;
         Buf y = playNote (p, 57, 0.5);
-        CHECK (allFinite (y) && peakAbs (y) == 0.0, "source reservee (Wavetable, M3) : silence, aucun NaN (crete %.6f)", peakAbs (y));
+        CHECK (allFinite (y) && peakAbs (y) == 0.0, "source reservee (FM) : silence, aucun NaN (crete %.6f)", peakAbs (y));
         p.osc[1].src.type = SourceType::Analog; p.osc[1].on = true;
         Buf y2 = playNote (p, 57, 0.5);
         CHECK (allFinite (y2) && peakAbs (y2) > 0.05, "melange de types : la rangee VA sonne (crete %.3f), la rangee reservee est muette", peakAbs (y2));
@@ -1088,6 +1091,211 @@ static void testSourceInterface()
         const Buf a = go (256), b = go (37), c = go (512);
         double dmax = 0; for (size_t i = 0; i < a.size(); ++i) dmax = std::max ({ dmax, (double) std::abs (a[i] - b[i]), (double) std::abs (a[i] - c[i]) });
         CHECK (dmax < 1e-6 && peakAbs (a) > 0.05, "taille de bloc hote 37 / 256 / 512 : sortie identique (ecart max %.2e)", dmax);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+//  Livraison A : source Wavetable, mipmaps, tables d'usine, import .wav
+// ---------------------------------------------------------------------------------------------
+static std::vector<uint8_t> makeWav (const std::vector<float>& mono, int channels, int bits, bool isFloat, int clm = 0)
+{
+    std::vector<uint8_t> b; auto w32 = [&] (uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back ((uint8_t) (v >> (8 * i))); };
+    auto w16 = [&] (uint16_t v) { b.push_back ((uint8_t) v); b.push_back ((uint8_t) (v >> 8)); };
+    auto tag = [&] (const std::string& t) { for (char c : t) b.push_back ((uint8_t) c); };
+    const int bytes = bits / 8; const uint32_t dataLen = (uint32_t) (mono.size() * (size_t) channels * (size_t) bytes);
+    std::string clmTxt = clm ? "<!>" + std::to_string (clm) + " 10000000 wavetable" : "";
+    const uint32_t clmLen = (uint32_t) clmTxt.size();
+    tag ("RIFF"); w32 (36 + dataLen + (clm ? 8 + clmLen + (clmLen & 1) : 0));
+    tag ("WAVEfmt "); w32 (16); w16 (isFloat ? 3 : 1); w16 ((uint16_t) channels); w32 (44100);
+    w32 ((uint32_t) (44100 * channels * bytes)); w16 ((uint16_t) (channels * bytes)); w16 ((uint16_t) bits);
+    if (clm) { tag ("clm "); w32 (clmLen); tag (clmTxt); if (clmLen & 1) b.push_back (0); }
+    tag ("data"); w32 (dataLen);
+    for (float v : mono) for (int ch = 0; ch < channels; ++ch)
+    {
+        if (isFloat) { uint32_t u; std::memcpy (&u, &v, 4); w32 (u); }
+        else if (bits == 16) w16 ((uint16_t) (int16_t) std::lround (v * 32767.0f));
+        else if (bits == 24) { const int32_t q = (int32_t) std::lround (v * 8388607.0f); b.push_back ((uint8_t) q); b.push_back ((uint8_t) (q >> 8)); b.push_back ((uint8_t) (q >> 16)); }
+        else b.push_back ((uint8_t) (128 + std::lround (v * 127.0f)));
+    }
+    return b;
+}
+
+// Amplitude de l'harmonique h (sinus) dans une trame de 2048 échantillons
+static double harmAmp (const float* fr, int h)
+{
+    double re = 0, im = 0;
+    for (int i = 0; i < 2048; ++i) { re += fr[i] * std::cos (2 * kPiD * h * i / 2048.0); im += fr[i] * std::sin (2 * kPiD * h * i / 2048.0); }
+    return 2.0 * std::sqrt (re * re + im * im) / 2048.0;
+}
+
+static void testWavetable()
+{
+    std::puts ("\n== Livraison A : wavetable (mipmaps, interpolation, PPG, tables d'usine, import .wav) ==");
+
+    // -- tables d'usine : 30 tables, noms uniques, trames saines, construction rapide, cache
+    {
+        auto& lib = WavetableLibrary::instance();
+        bool namesOk = true, finite = true; std::set<std::string> names;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kNumFactoryTables; ++i)
+        {
+            const WaveTable* t = lib.factory (i);
+            namesOk = namesOk && t != nullptr && t->name == factoryTableName (i); names.insert (factoryTableName (i));
+            for (int k = 0; k < kWtNumMips; ++k) for (float v : t->mip[k]) finite = finite && std::isfinite (v);
+        }
+        const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
+        CHECK (kNumFactoryTables == 30 && names.size() == 30 && namesOk, "tables d'usine : 30 tables, noms uniques");
+        CHECK (finite, "tables d'usine : mipmaps tous finis");
+        CHECK (lib.factory (3) == lib.factory (3), "bibliotheque : une table est construite une seule fois (cache)");
+        std::printf ("       construction des 30 tables : %.0f ms (%.0f ms par table)\n", ms, ms / 30);
+        bool peaks = true;
+        for (int i : { 0, 5, 12, 29 }) { const auto fr = generateFactoryFrames (i); double pk = 0; for (float v : fr) pk = std::max (pk, (double) std::abs (v)); peaks = peaks && std::abs (pk - 0.9) < 1e-3; }
+        CHECK (peaks, "tables d'usine : crete 0,9 par trame");
+    }
+
+    // -- mipmaps : aucune energie au-dela de la derniere harmonique de chaque niveau ; niveau 0 ~ original
+    {
+        const WaveTable* t = WavetableLibrary::instance().factory (0);      // SINE > SAW : riche en harmoniques a la fin
+        const int f = 63; bool bandOk = true; double worst = 0;
+        for (int k = 0; k < kWtNumMips; ++k)
+        {
+            const int n = kWtMipLen[k]; std::vector<std::complex<double>> a ((size_t) n);
+            for (int i = 0; i < n; ++i) a[(size_t) i] = t->frame (k, f)[i];
+            fft (a);
+            double above = 0; for (int h = kWtMipHarm[k] + 1; h < n / 2; ++h) above = std::max (above, std::abs (a[(size_t) h]) * 2.0 / n);
+            worst = std::max (worst, above); bandOk = bandOk && above < 1e-5;
+        }
+        CHECK (bandOk, "mipmaps : aucune harmonique au-dela de la limite de chaque niveau (pire %.1e)", worst);
+        const auto fr = generateFactoryFrames (0); double err = 0;
+        for (int i = 0; i < 2048; ++i) err = std::max (err, (double) std::abs (fr[63 * 2048 + (size_t) i] - t->frame (0, 63)[i]));
+        CHECK (err < 0.05, "mipmap 0 = trame d'origine, a la limite de bande pres (ecart max %.3f)", err);
+        CHECK (WaveTable::levelForIncrement (0.0001) == 0 && WaveTable::levelForIncrement (0.02) == 6 && WaveTable::levelForIncrement (0.4) == 10,
+               "niveau de mipmap : 0 (grave), %d (inc 0,02 : harmoniques <= 25), 10 (aigu)", WaveTable::levelForIncrement (0.02));
+        bool mono = true; for (double inc = 0.0001; inc < 0.5; inc *= 1.07) mono = mono && (kWtMipHarm[WaveTable::levelForIncrement (inc)] <= 0.5 / inc || WaveTable::levelForIncrement (inc) == 10);
+        CHECK (mono, "niveau de mipmap : harmoniques toujours sous Nyquist");
+    }
+
+    // -- source : table synthétique (trame f = sinus d'amplitude (f+1)/64) pour verifier POSITION / SMOOTH / PPG
+    std::vector<float> fr ((size_t) kWtFrames * kWtFrameSize);
+    for (int f = 0; f < kWtFrames; ++f) for (int i = 0; i < kWtFrameSize; ++i) fr[(size_t) f * kWtFrameSize + (size_t) i] = (float) ((f + 1) / 64.0 * 0.9 * std::sin (2 * kPiD * i / kWtFrameSize));
+    const auto ampTab = buildWaveTable ("AMP", fr);
+    SourceData sd; sd.wavetable.store (ampTab.get());
+    auto renderWt = [&] (float pos, float smooth, float chr, float phaseDeg, double incr, int N, std::vector<float>* wraps = nullptr)
+    {
+        WavetableSource src; src.reset (0.0);
+        std::vector<double> inc ((size_t) N, incr); std::vector<float> out ((size_t) N); std::vector<uint8_t> wr ((size_t) N); std::vector<double> wf ((size_t) N);
+        SourceRenderIO io; io.n = N; io.incr = inc.data(); io.out = out.data(); io.data = &sd;
+        io.paramConst[WavetableParam::Position] = pos; io.paramConst[WavetableParam::Smooth] = smooth; io.paramConst[WavetableParam::Character] = chr; io.paramConst[WavetableParam::Phase] = phaseDeg;
+        io.wrapOut = wr.data(); io.wrapFracOut = wf.data(); src.render (io);
+        if (wraps) { wraps->assign ((size_t) N, 0.0f); for (int i = 0; i < N; ++i) (*wraps)[(size_t) i] = wr[(size_t) i]; }
+        return out;
+    };
+    auto peakOf = [] (const std::vector<float>& v) { float p = 0; for (float x : v) p = std::max (p, std::abs (x)); return p; };
+    {
+        const double inc = 1.0 / 128.0;      // 128 echantillons par cycle
+        const float a0 = peakOf (renderWt (0.0f, 1.0f, 0, 0, inc, 2048)), a1 = peakOf (renderWt (1.0f, 1.0f, 0, 0, inc, 2048));
+        CHECK (std::abs (a0 - 0.9f / 64) < 0.002f && std::abs (a1 - 0.9f) < 0.003f, "POSITION 0 / 100 %% : trame 0 (%.4f) et trame 63 (%.4f)", a0, a1);
+        // position 0,25 entre trames : fp = 0,25*63 = 15,75 -> f0 = 15, fr = 0,75
+        const float expAmp = (float) (0.9 / 64 * (16 + 0.75 * 1.0) ), pm = peakOf (renderWt (0.25f, 1.0f, 0, 0, inc, 2048));
+        CHECK (std::abs (pm - expAmp) < 0.003f, "SMOOTH 100 %% : fondu lineaire entre trames (%.4f attendu %.4f)", pm, expAmp);
+        const float hard = peakOf (renderWt (0.25f, 0.0f, 0, 0, inc, 2048)), nearest = (float) (0.9 / 64 * 17);
+        CHECK (std::abs (hard - nearest) < 0.003f, "SMOOTH 0 %% : saut net vers la trame la plus proche (%.4f attendu %.4f)", hard, nearest);
+        const float half = peakOf (renderWt (0.25f, 0.5f, 0, 0, inc, 2048)), t = clampf (0.5f + (0.75f - 0.5f) / 0.5f, 0, 1);
+        CHECK (std::abs (half - (float) (0.9 / 64 * (16 + t))) < 0.003f, "SMOOTH 50 %% : fondu resserre (t = %.2f)", t);
+        // PHASE : decalage de 90 degres = le sinus part de son maximum
+        const auto p90 = renderWt (1.0f, 1.0f, 0, 90.0f, inc, 64);
+        CHECK (std::abs (p90[0] - 0.9f) < 0.01f, "PHASE 90 deg : premier echantillon au sommet (%.3f)", (double) p90[0]);
+        // PPG : trame la plus proche, 8 bits, paliers de phase
+        const auto ppg = renderWt (0.25f, 1.0f, 1, 0, inc, 2048);
+        bool grid = true, steps = true;
+        for (float v : ppg) grid = grid && std::abs (v * 128.0f - std::round (v * 128.0f)) < 1e-3f;
+        std::set<float> vals (ppg.begin(), ppg.end());
+        steps = vals.size() <= 130;
+        CHECK (grid && steps && std::abs (peakOf (ppg) - nearest) < 0.02f, "PPG : amplitude sur 8 bits (%zu niveaux), trame la plus proche (crete %.3f)", vals.size(), (double) peakOf (ppg));
+        // bouclages de phase signales (maitre de SYNC)
+        std::vector<float> wr; renderWt (0.5f, 1, 0, 0, 0.01, 1000, &wr); int nw = 0; for (float w : wr) nw += (int) w;
+        CHECK (nw == 10, "maitre de SYNC : %d bouclages sur 1000 echantillons a 100 echantillons par cycle", nw);
+        // sans table : silence et phase qui avance
+        SourceData empty; WavetableSource src; std::vector<double> inc2 (100, 0.02); std::vector<float> o2 (100, 1.0f);
+        SourceRenderIO io; io.n = 100; io.incr = inc2.data(); io.out = o2.data(); io.data = &empty; src.render (io);
+        CHECK (peakOf (o2) == 0.0f, "source sans table : silence");
+    }
+
+    // -- dans le moteur : hauteur, niveau, anti-repliement
+    {
+        SynthParams p = cleanParams();
+        SourceData eng; eng.wavetable.store (WavetableLibrary::instance().factory (0));      // SINE > SAW
+        p.osc[0].src.type = SourceType::Wavetable; p.osc[0].src.resetParams(); p.osc[0].src.data = &eng; p.osc[0].src.p[WavetableParam::Position] = 1.0f;
+        Buf y = playNote (p, 57, 0.6);
+        const double f0 = peakFreq (y, 200, 240);
+        CHECK (std::abs (f0 - 220.0) < 1.0 && peakAbs (y) > 0.1 && allFinite (y), "moteur : WT 'SINE>SAW' jouee en LA3 -> %.1f Hz, crete %.3f", f0, peakAbs (y));
+
+        // repliement : bande sans harmonique entre les harmoniques 8 et 9 d'un LA7-ish (do 7 = 2093 Hz)
+        for (int note : { 96, 100 })
+        {
+            const double fN = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+            Buf z = playNote (p, note, 0.5);
+            double ref = toneDb (z, fN), worst = -200;
+            for (double fq = fN * 8.15; fq <= fN * 8.85 && fq < 23000; fq += fN * 0.05) worst = std::max (worst, toneDb (z, fq));
+            CHECK (worst - ref < -60.0, "anti-repliement WT (note %d, %.0f Hz) : bruit entre harmoniques %.1f dB sous la fondamentale", note, fN, ref - worst);
+        }
+
+        // melange VA + WT sur deux rangees : les deux sonnent
+        p.osc[1].on = true; p.osc[1].level = 1.0f; p.osc[1].freq = 0.0f;
+        Buf m = playNote (p, 57, 0.4); CHECK (peakAbs (m) > peakAbs (y) * 0.9 && allFinite (m), "moteur : rangees VA + WT melangees (crete %.3f)", peakAbs (m));
+    }
+
+    // -- import .wav
+    {
+        // (a) un cycle de 1000 echantillons (non puissance de 2), 16 bits mono -> 64 trames identiques
+        std::vector<float> one (1000); for (size_t i = 0; i < one.size(); ++i) one[i] = 0.5f * (float) std::sin (2 * kPiD * (double) i / 1000.0) + 0.1f;   // + continu
+        auto r = importWavetableFromWav (makeWav (one, 1, 16, false).data(), makeWav (one, 1, 16, false).size());
+        CHECK (r.ok && r.sourceFrames == 1 && r.sourceFrameSize == 1000 && r.frames.size() == 64u * 2048, "import : 1 cycle de 1000 echantillons -> 64 trames (%s)", r.info.c_str());
+        double mean = 0, h1 = 0, h2 = 0; if (r.ok) { for (int i = 0; i < 2048; ++i) mean += r.frames[(size_t) i]; mean /= 2048; h1 = harmAmp (r.frames.data(), 1); h2 = harmAmp (r.frames.data() + 63 * 2048, 1); }
+        CHECK (std::abs (mean) < 1e-4 && std::abs (h1 - 0.9) < 0.01 && std::abs (h2 - 0.9) < 0.01, "import : continu supprime, normalisation a 0,9 (fondamentale %.3f / %.3f)", h1, h2);
+
+        // (b) 8 trames de 2048 (trame k = harmonique k+1), 24 bits STEREO -> positions 0 et 63 = harmoniques 1 et 8
+        std::vector<float> eight; for (int k = 0; k < 8; ++k) for (int i = 0; i < 2048; ++i) eight.push_back (0.8f * (float) std::sin (2 * kPiD * (k + 1) * i / 2048.0));
+        auto wav8 = makeWav (eight, 2, 24, false); auto r8 = importWavetableFromWav (wav8.data(), wav8.size());
+        CHECK (r8.ok && r8.sourceFrames == 8 && r8.sourceFrameSize == 2048, "import : 8 trames de 2048, 24 bits stereo (%s)", r8.info.c_str());
+        if (r8.ok) CHECK (harmAmp (r8.frames.data(), 1) > 0.85 && harmAmp (r8.frames.data() + 63 * 2048, 8) > 0.85 && harmAmp (r8.frames.data() + 63 * 2048, 1) < 0.02, "import : trame 0 = harmonique 1, trame 63 = harmonique 8");
+
+        // (c) chunk clm : 1024 -> 4 trames de 1024 echantillons (puissance de 2 : rééchantillonnage FFT exact)
+        std::vector<float> c4; for (int k = 0; k < 4; ++k) for (int i = 0; i < 1024; ++i) c4.push_back (0.7f * (float) std::sin (2 * kPiD * (k + 2) * i / 1024.0));
+        auto wc = makeWav (c4, 1, 32, true, 1024); auto rc = importWavetableFromWav (wc.data(), wc.size());
+        CHECK (rc.ok && rc.sourceFrames == 4 && rc.sourceFrameSize == 1024, "import : chunk clm 1024 reconnu, flottant 32 bits (%s)", rc.info.c_str());
+        if (rc.ok) CHECK (harmAmp (rc.frames.data(), 2) > 0.85, "import : trame 1024 -> 2048 par FFT : harmonique 2 conservee (%.3f)", harmAmp (rc.frames.data(), 2));
+
+        // (d) erreurs
+        std::vector<uint8_t> junk (100, 7); CHECK (! importWavetableFromWav (junk.data(), junk.size()).ok, "import : fichier invalide refuse");
+        std::vector<float> silence (5000, 0.0f); auto ws = makeWav (silence, 1, 16, false); auto rs = importWavetableFromWav (ws.data(), ws.size());
+        CHECK (! rs.ok && ! rs.error.empty(), "import : fichier silencieux refuse (%s)", rs.error.c_str());
+        auto wt8 = makeWav (one, 1, 8, false); CHECK (importWavetableFromWav (wt8.data(), wt8.size()).ok, "import : 8 bits accepte");
+        auto cut = makeWav (eight, 1, 16, false); cut.resize (cut.size() - 3001); CHECK (importWavetableFromWav (cut.data(), cut.size()).ok, "import : fichier tronque lu jusqu'au bout");
+
+        // table importee jouable
+        if (r8.ok)
+        {
+            const auto tab = buildWaveTable ("USER", r8.frames); SourceData ud; ud.wavetable.store (tab.get());
+            SynthParams p = cleanParams(); p.osc[0].src.type = SourceType::Wavetable; p.osc[0].src.resetParams(); p.osc[0].src.data = &ud; p.osc[0].src.p[WavetableParam::Position] = 0.0f;
+            Buf y = playNote (p, 57, 0.5); CHECK (std::abs (peakFreq (y, 200, 240) - 220.0) < 1.0 && peakAbs (y) > 0.1, "table importee jouee dans le moteur (%.1f Hz)", peakFreq (y, 200, 240));
+        }
+    }
+
+    // -- budget CPU (mesure, sans seuil) : 8 voix, 4 sources WT
+    {
+        SourceData bd[4]; SynthParams p = cleanParams();
+        for (int o = 0; o < 4; ++o) { bd[o].wavetable.store (WavetableLibrary::instance().factory (o * 7)); p.osc[o].src.type = SourceType::Wavetable; p.osc[o].src.resetParams(); p.osc[o].src.data = &bd[o]; p.osc[o].on = true; p.osc[o].src.p[WavetableParam::Position] = 0.5f; }
+        for (int uni : { 1, 3 })
+        {
+            p.unisonVoices = uni; p.polyphony = 8; SynthEngine e; e.prepare (SR); e.setParams (p);
+            for (int n = 0; n < 8; ++n) e.noteOn (40 + n * 5, 0.8f);
+            std::vector<float> l (512), r (512); const int blocks = (int) (SR * 3 / 512);
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int b = 0; b < blocks; ++b) e.render (l.data(), r.data(), 512);
+            const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            std::printf ("       8 voix x 4 sources WT, unisson %d : %.1f %% d'un coeur\n", uni, 100.0 * sec / (blocks * 512.0 / SR));
+        }
     }
 }
 
@@ -1165,6 +1373,7 @@ int main()
     testVoiceFilterAndEnvelopes(); testEngine();
     testMontyBank(); testMontySyncRing(); testMontyPwm(); testMontyXmod(); testMontyTransposeAndModes(); testMontyAutoDamp(); testMontyEffects();
     testSourceInterface();
+    testWavetable();
     testFuzz(); benchCpu();
     std::printf ("\n%s (%d échec(s))\n", failures ? "ÉCHECS" : "TOUS LES TESTS PASSENT", failures);
     return failures ? 1 : 0;

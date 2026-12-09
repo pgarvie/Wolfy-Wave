@@ -3,7 +3,7 @@
 #  Construction : cmake -B build -A x64  &&  cmake --build build --config Release
 # =============================================================================
 cmake_minimum_required(VERSION 3.22)
-project(WolfyWave VERSION 0.2.0 LANGUAGES C CXX)
+project(WolfyWave VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,3 +70,16 @@ target_link_libraries(WolfyWave
 # ---- Tests du moteur DSP (C++ pur, sans JUCE) ------------------------------------
 add_executable(WolfyDspTests tests/dsp_tests.cpp)
 target_include_directories(WolfyDspTests PRIVATE Source)
+
+# Test du processeur hors hôte (tables, import .wav, état) : cmake -DWOLFY_BUILD_HEADLESS_TEST=ON
+option(WOLFY_BUILD_HEADLESS_TEST "Construire WolfyHeadlessTest" OFF)
+if(WOLFY_BUILD_HEADLESS_TEST)
+    add_executable(WolfyHeadlessTest tests/headless_processor_test.cpp)
+    target_include_directories(WolfyHeadlessTest PRIVATE Source)
+    target_link_libraries(WolfyHeadlessTest PRIVATE WolfyWave juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+    target_compile_definitions(WolfyHeadlessTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=0)
+    add_executable(WolfyRenderUi tools/render_ui.cpp)
+    target_include_directories(WolfyRenderUi PRIVATE Source)
+    target_link_libraries(WolfyRenderUi PRIVATE WolfyWave juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+    target_compile_definitions(WolfyRenderUi PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=0)
+endif()

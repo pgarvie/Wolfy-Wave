@@ -6,17 +6,21 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Parameters.h"
 #include "dsp/SynthEngine.h"
+#include "dsp/wavetable/WavetableLibrary.h"
+#include "dsp/wavetable/WavImport.h"
+#include <mutex>
 
 // Version du format d'état sauvegardé (preset DAW). À incrémenter à chaque changement de schéma,
 // avec l'étape de migration correspondante dans migrateState (PluginProcessor.cpp).
 //   1 : M1 (hérité de Monty)    2 : M2 (type de source par rangée : srcNType)
-inline constexpr int kStateVersion = 2;
+//   3 : livraison A (paramètres wavetable srcNTable / Position / Phase / Smooth / Character ; tables importées « userTableN »)
+inline constexpr int kStateVersion = 3;
 
-class WolfyWaveProcessor : public juce::AudioProcessor
+class WolfyWaveProcessor : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     WolfyWaveProcessor();
-    ~WolfyWaveProcessor() override = default;
+    ~WolfyWaveProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -57,7 +61,18 @@ public:
     float getShownPitchBend() const { return shownPitch.load(); }
     float getShownModWheel() const  { return shownMod.load(); }
 
+    // ---- tables wavetable ------------------------------------------------------------
+    // Importe un .wav (règles : voir WavImport.h) comme table « USER » de la source n (0..3).
+    // À appeler depuis le fil de l'interface. Retourne false et un message en cas d'échec.
+    bool importWavetable (int source, const juce::File& file, juce::String& message);
+    juce::String getUserTableName (int source) const;
+    // Table actuellement publiée pour la source (immuable, jamais libérée avant la destruction) ; nullptr si pas prête
+    const plexis::WaveTable* getDisplayTable (int source) const { return sourceData[source].wavetable.load (std::memory_order_acquire); }
+
 private:
+    void parameterChanged (const juce::String& id, float value) override;
+    void syncTables();                                  // construit / publie les tables demandées (hors fil audio)
+    void requestTablesFromParameters();
     void handleMidi (const juce::MidiMessage& m);
 
     plexis::SynthEngine engine;
@@ -69,6 +84,24 @@ private:
     std::atomic<float> mixerPeak { 0.0f }, peakL { 0.0f }, peakR { 0.0f };
     std::atomic<float> uiPitch { 0.0f }, uiMod { 0.0f }, shownPitch { 0.0f }, shownMod { 0.0f };
     std::atomic<bool> uiPitchDirty { false }, uiModDirty { false };
+
+    // Tables : SourceData à adresse stable lue par le moteur ; le contenu pointé est immuable et jamais libéré
+    // avant la destruction du plugin (anciennes tables importées conservées dans retiredTables).
+    struct Loader : juce::Thread
+    {
+        explicit Loader (WolfyWaveProcessor& o) : juce::Thread ("WolfyWave tables"), owner (o) {}
+        void run() override { while (! threadShouldExit()) { owner.syncTables(); wait (-1); } }
+        WolfyWaveProcessor& owner;
+    };
+    plexis::SourceData sourceData[plexis::kNumOscillators];
+    std::atomic<int> requestedTable[plexis::kNumOscillators] { { 1 }, { 1 }, { 1 }, { 1 } };
+    int loadedTable[plexis::kNumOscillators] { -1, -1, -1, -1 };
+    mutable std::mutex tableMutex;                      // userTable, userFrames, userName, retiredTables, loadedTable
+    std::shared_ptr<const plexis::WaveTable> userTable[plexis::kNumOscillators];
+    std::vector<float> userFrames[plexis::kNumOscillators];      // trames de la table importée (sauvées dans l'état)
+    juce::String userName[plexis::kNumOscillators];
+    std::vector<std::shared_ptr<const plexis::WaveTable>> retiredTables;
+    Loader loader { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WolfyWaveProcessor)
 };
