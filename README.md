@@ -1,4 +1,4 @@
-# Wolfy Wave — PLEXIS Labs (v0.4.0, livraison B : panneau OSCILLATORS)
+# Wolfy Wave — PLEXIS Labs (v0.5.0, livraison C : WARP)
 
 Synthétiseur polyphonique **VA + wavetable à 4 sources** (cible v1.0) ; hérité du moteur de Monty, synthé virtuel analogique à **4 oscillateurs** (VST3 Windows + Standalone), JUCE 8.0.4 + CMake.
 Dérivé de Monty v1.0.0 (lui-même dérivé de BOB v1.0.0) : moteur DSP en en-têtes C++ purs (`Source/dsp`, espace de noms `plexis`), testable sans JUCE.
@@ -27,7 +27,7 @@ Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 - `dsp/SourceTypes.h` : registre des types (Analog, Wavetable ; Fm / Sample / Additive / Physical réservés), descripteurs P1–P8 (nom, plage, unité, affichage), `SourceSettings` (type + P1–P8 + bloc de données), compteurs 2/2/3 et routage « tout en parallèle » en placemark.
 - `dsp/AnalogSource.h` : moteur VA de Monty derrière l'interface (P1 = forme, P2 = SHAPE). `dsp/OscSource.h` : emplacement de source d'une rangée (type réservé = silence).
 - `Voice::render` : trois passes par blocs (contrôle, sources dans l'ordre de dépendance OSC 4 → 1 → 2 → 3, mélange/filtre/VCA). Sortie identique bit à bit à Monty sur 48 patchs, tailles de bloc hôte indépendantes.
-- Plugin : paramètres `src1Type`..`src4Type` (VA / WAVETABLE), état `stateVersion = 3` avec `migrateState`.
+- Plugin : paramètres `src1Type`..`src4Type` (VA / WAVETABLE), état `stateVersion = 4` avec `migrateState`.
 
 ## Wavetable (livraison A)
 - **Table** = 64 trames × 2048 échantillons. Chaque trame est analysée par FFT et resynthétisée en **11 mipmaps** limités en bande (1023 → 1 harmonique) : aucun repliement quand la note monte. Lecture par interpolation cubique ; composante continue supprimée.
@@ -47,12 +47,26 @@ Maquette cible : `docs/wolfy_wave_maquette_v1.0.png`.
 ## Panneau OSCILLATORS (livraison B)
 - Palette cyan (PlexisTheme) ; panneau « OSCILLATORS » avec 4 onglets de source (« 1 · VA » … « 4 · WAVETABLE »), le contrôle de type et les réglages communs (RANGE, FREQUENCY, LEVEL, ON, SYNC/RING ou LO/KBD) de la source sélectionnée.
 - Source VA : forme d'onde, SHAPE, PWM + aperçu de la forme. Source WAVETABLE : ◀ table ▶ (30 tables + USER), compteur NN / 30, IMPORT WAV, affichage 3D (cascade) avec trame courante, barre FRAME n / 64 (glisser dans l'affichage = POSITION), POSITION, PHASE, SMOOTH, CHARACTER SMOOTH | PPG.
-- WARP (livraison C) et matrice de modulation (livraison D) ne sont pas affichés tant qu'ils ne fonctionnent pas.
+- La matrice de modulation (livraison D) n'est pas affichée tant qu'elle ne fonctionne pas.
 - La source sélectionnée est mémorisée dans l'état (`uiSource`).
 - Outil de contrôle visuel : `WolfyRenderUi` (option `WOLFY_BUILD_HEADLESS_TEST`) écrit l'interface en PNG.
 
+## WARP (livraison C)
+Rangée WARP MODE + bouton WARP AMT par source wavetable. Neutre (sortie strictement identique) si MODE = OFF ou AMT = 0.
+| Mode | Effet (a = WARP AMT) |
+|---|---|
+| BEND + / BEND − | déformation de la phase p' = p^(1+3a) / 1−(1−p)^(1+3a) |
+| SYNC | esclave virtuel : la trame est rejouée de 1 à 8 fois par cycle (p' = frac(p·(1+7a))) |
+| PWM | la première moitié de la trame est lue sur une durée w = 0,5 − 0,45a |
+| MIRROR | mélange avec la trame lue en demi-cycle aller-retour (sinus → sinus redressé à 100 %) |
+| FLIP | mélange avec la trame lue à l'envers (renversement horizontal) |
+
+Anti-repliement : le niveau de mipmap tient compte de la pente maximale de la déformation ; BEND ±, PWM et MIRROR (coudes) sont évalués 4 fois par échantillon (moyenne en boîte). Mesuré par les tests à 2 kHz, WARP 100 %, table riche, après décimation ×2 du moteur : repliement ≤ −41 dB (−47 dB SYNC, −56 dB FLIP) ; sans la moyenne, MIRROR/PWM/BEND donnaient −27 à −36 dB.
+
+**SYNC esclave** (remise de phase par la source maître, aussi sur wavetable) : saut D = y(0) − y(phase) corrigé par PolyBLEP, avant et après le saut. Limites connues : pas de correction en mode PPG (crénelage voulu) ni pour une remise sur le tout premier échantillon d'un bloc (partie « avant » dans le bloc précédent) ; gain mesuré ≈ 4 dB de repliement en moins (maître 600 Hz, esclave ×2,2, table riche, à fréquence de base).
+
 ## Identité du plugin
-PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 3`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
+PLUGIN_CODE `WlfW`, fabricant `Plxs`, bundle `com.plexislabs.wolfywave`, état APVTS `WolfyWaveState` avec `stateVersion = 4`. Les réglages sauvegardés de Monty ne sont pas compatibles (autre identité).
 
 ## Feuille de route (non implémentée, mais non bloquée)
 `Source/dsp/OscSource.h` est la jonction de sources interchangeables (`OscSourceKind::Analog` pour l'instant) : wavetable, PCM puis FM s'y brancheront par oscillateur. Séquenceur / arpégiateur : phase 2.

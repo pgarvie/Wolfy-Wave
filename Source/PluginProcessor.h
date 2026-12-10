@@ -14,7 +14,8 @@
 // avec l'étape de migration correspondante dans migrateState (PluginProcessor.cpp).
 //   1 : M1 (hérité de Monty)    2 : M2 (type de source par rangée : srcNType)
 //   3 : livraison A (paramètres wavetable srcNTable / Position / Phase / Smooth / Character ; tables importées « userTableN »)
-inline constexpr int kStateVersion = 3;
+//   4 : livraison C (WARP : srcNWarpMode / srcNWarpAmt)
+inline constexpr int kStateVersion = 4;
 
 class WolfyWaveProcessor : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener
 {

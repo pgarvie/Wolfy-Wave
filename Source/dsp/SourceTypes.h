@@ -113,7 +113,9 @@ inline void formatParamValue (const ParamDescriptor& d, float v, char* buf, int 
 
 // ---- Indices de paramètres par type -------------------------------------------------
 namespace AnalogParam   { constexpr int Waveform = 0, Shape = 1; }
-namespace WavetableParam { constexpr int Position = 0, WarpMode = 1, WarpAmt = 2, Phase = 3, Smooth = 4, Character = 5, Table = 6; }  // WarpMode / WarpAmt : M4
+namespace WavetableParam { constexpr int Position = 0, WarpMode = 1, WarpAmt = 2, Phase = 3, Smooth = 4, Character = 5, Table = 6; }
+// Modes de WARP (P2) : 0 = OFF
+constexpr int kWarpOff = 0, kWarpBendPlus = 1, kWarpBendMinus = 2, kWarpSync = 3, kWarpPwm = 4, kWarpMirror = 5, kWarpFlip = 6, kNumWarpModes = 7;
 
 // ---- Fiche d'un type de source -------------------------------------------------------
 struct SourceTypeInfo
@@ -139,7 +141,7 @@ inline const SourceTypeInfo& sourceTypeInfo (SourceType t)
         // Paramètres de la maquette : POSITION, WARP MODE / AMT (M4), PHASE, SMOOTH, SMOOTH | PPG, table.
         { SourceType::Wavetable, "WAVETABLE", "WT", true, true, -1, 7,
           { { "Position",  0.0f, 1.0f,   0.0f, "", ParamDisplay::Percent, "" },
-            { "Warp Mode", 0.0f, 3.0f,   0.0f, "", ParamDisplay::Choice,  "Bend +|Bend -|Sync|PWM" },
+            { "Warp Mode", 0.0f, 6.0f,   0.0f, "", ParamDisplay::Choice,  "Off|Bend +|Bend -|Sync|PWM|Mirror|Flip" },
             { "Warp Amt",  0.0f, 1.0f,   0.0f, "", ParamDisplay::Percent, "" },
             { "Phase",     0.0f, 360.0f, 0.0f, "", ParamDisplay::Degrees, "" },
             { "Smooth",    0.0f, 1.0f,   0.8f, "", ParamDisplay::Percent, "" },

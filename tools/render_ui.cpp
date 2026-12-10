@@ -1,4 +1,4 @@
-// Rend l'interface hors écran en PNG (contrôle visuel). Usage : WolfyRenderUi sortie.png [source 0..3] [type 0|1] [table] [position 0..1] [ppg 0|1]
+// Rend l'interface hors écran en PNG (contrôle visuel). Usage : WolfyRenderUi sortie.png [source 0..3] [type 0|1] [table] [position 0..1] [ppg 0|1] [warpMode 0..6] [warpAmt 0..1]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
@@ -14,6 +14,8 @@ int main (int argc, char** argv)
     const int table = argc > 4 ? std::atoi (argv[4]) : 1;
     const float pos = argc > 5 ? (float) std::atof (argv[5]) : 0.0f;
     const int ppg = argc > 6 ? std::atoi (argv[6]) : 0;
+    const int warp = argc > 7 ? std::atoi (argv[7]) : 0;
+    const float warpAmt = argc > 8 ? (float) std::atof (argv[8]) : 0.0f;
     WolfyWaveProcessor proc;
     proc.prepareToPlay (44100.0, 512);
     const char* typeIds[] = { ParamID::src1Type, ParamID::src2Type, ParamID::src3Type, ParamID::src4Type };
@@ -21,6 +23,7 @@ int main (int argc, char** argv)
     setP (proc, ParamID::srcTable[src], (float) table);
     setP (proc, ParamID::srcPosition[src], pos);
     setP (proc, ParamID::srcCharacter[src], (float) ppg);
+    setP (proc, ParamID::srcWarpMode[src], (float) warp); setP (proc, ParamID::srcWarpAmt[src], warpAmt);
     proc.apvts.state.setProperty ("uiSource", src, nullptr);
     proc.apvts.state.setProperty ("uiScale", 1.0, nullptr);
     std::this_thread::sleep_for (std::chrono::milliseconds (1500));

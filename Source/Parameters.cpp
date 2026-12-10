@@ -122,6 +122,8 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                                           AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String ((int) std::lround (v)) + u8 ("\xc2\xb0"); })));
             l.add (pct    (ParamID::srcSmooth[o], (n + " WT Smooth").toRawUTF8(), 0.8f));
             l.add (choice (ParamID::srcCharacter[o], (n + " WT Character").toRawUTF8(), StringArray { "SMOOTH", "PPG" }, 0));
+            l.add (choice (ParamID::srcWarpMode[o], (n + " WT Warp Mode").toRawUTF8(), StringArray { "OFF", "BEND +", "BEND -", "SYNC", "PWM", "MIRROR", "FLIP" }, 0));
+            l.add (pct    (ParamID::srcWarpAmt[o], (n + " WT Warp Amount").toRawUTF8(), 0.0f));
         }
         l.add (choice (ranges[o], (n + " Range").toRawUTF8(), C::ranges, defRange[o]));
         l.add (choice (waves[o],  (n + " Waveform").toRawUTF8(), C::waves, defWave[o]));
@@ -221,6 +223,7 @@ const std::vector<const char*>& allParameterIds()
         srcTable[0], srcTable[1], srcTable[2], srcTable[3], srcPosition[0], srcPosition[1], srcPosition[2], srcPosition[3],
         srcPhase[0], srcPhase[1], srcPhase[2], srcPhase[3], srcSmooth[0], srcSmooth[1], srcSmooth[2], srcSmooth[3],
         srcCharacter[0], srcCharacter[1], srcCharacter[2], srcCharacter[3],
+        srcWarpMode[0], srcWarpMode[1], srcWarpMode[2], srcWarpMode[3], srcWarpAmt[0], srcWarpAmt[1], srcWarpAmt[2], srcWarpAmt[3],
         osc1Range, osc2Range, osc3Range, osc4Range, osc1Wave, osc2Wave, osc3Wave, osc4Wave,
         osc1Shape, osc2Shape, osc3Shape, osc4Shape, osc1Level, osc2Level, osc3Level, osc4Level,
         osc1On, osc2On, osc3On, osc4On, osc1Pwm, osc2Pwm, osc3Pwm, osc4Pwm,
@@ -262,8 +265,8 @@ void fillSynthParams (const ParamPointers& pp, plexis::SynthParams& sp, double b
             q[WavetableParam::Smooth]    = f (ParamID::srcSmooth[o]);
             q[WavetableParam::Character] = (float) i (ParamID::srcCharacter[o]);
             q[WavetableParam::Table]     = (float) i (ParamID::srcTable[o]);
-            // WARP MODE / WARP AMT : livraison C (valeurs neutres)
-            q[WavetableParam::WarpMode] = 0.0f; q[WavetableParam::WarpAmt] = 0.0f;
+            q[WavetableParam::WarpMode]  = (float) i (ParamID::srcWarpMode[o]);
+            q[WavetableParam::WarpAmt]   = f (ParamID::srcWarpAmt[o]);
         }
         else
         {

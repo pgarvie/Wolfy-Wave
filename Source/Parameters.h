@@ -29,6 +29,8 @@ namespace ParamID
     inline constexpr const char* srcPhase[4]     = { "src1Phase", "src2Phase", "src3Phase", "src4Phase" };
     inline constexpr const char* srcSmooth[4]    = { "src1Smooth", "src2Smooth", "src3Smooth", "src4Smooth" };
     inline constexpr const char* srcCharacter[4] = { "src1Character", "src2Character", "src3Character", "src4Character" };
+    inline constexpr const char* srcWarpMode[4]  = { "src1WarpMode", "src2WarpMode", "src3WarpMode", "src4WarpMode" };
+    inline constexpr const char* srcWarpAmt[4]   = { "src1WarpAmt", "src2WarpAmt", "src3WarpAmt", "src4WarpAmt" };
     inline constexpr const char* osc1Wave = "osc1Wave", *osc2Wave = "osc2Wave", *osc3Wave = "osc3Wave", *osc4Wave = "osc4Wave";
     inline constexpr const char* osc1Shape = "osc1Shape", *osc2Shape = "osc2Shape", *osc3Shape = "osc3Shape", *osc4Shape = "osc4Shape";
     inline constexpr const char* osc1Level = "osc1Level", *osc2Level = "osc2Level", *osc3Level = "osc3Level", *osc4Level = "osc4Level";

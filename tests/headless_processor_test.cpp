@@ -92,6 +92,30 @@ int main()
         CHECK (o.peak == 0.0, "table USER vide : silence (crete %.4f)", o.peak);
     }
 
+    // WARP : les parametres srcNWarpMode / srcNWarpAmt atteignent le moteur (tous les modes, sortie saine)
+    {
+        WolfyWaveProcessor w; w.setPlayConfigDetails (0, 2, 48000, 512); w.prepareToPlay (48000, 512);
+        setP (w, "osc2On", 0); setP (w, "osc3On", 0); setP (w, "osc4On", 0);
+        setP (w, "src1Type", 1); setP (w, "src1Table", 2); setP (w, "src1Position", 0.5f);
+        // Le moteur a de l'alea propre a chaque note (derive analogique, phases d'unisson) : le niveau varie d'un rendu
+        // identique a l'autre (mesure : x0,5 a x1,6). On compare donc des moyennes de rms sur 10 notes.
+        auto meanRms = [&] (int n) { double a = 0; for (int k = 0; k < n; ++k) { a += render (w, 57, 12).rms; off (w); } return a / n; };
+        Out base; waitFor ([&] { base = render (w, 57, 12); off (w); return base.rms > 0.005; });
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        const double mOff = meanRms (10);
+        setP (w, "src1WarpMode", 3); setP (w, "src1WarpAmt", 0.0f);
+        const double mNeutral = meanRms (10);
+        CHECK (std::abs (mNeutral / mOff - 1.0) < 0.3, "WARP AMT = 0 : meme niveau moyen que sans WARP via le processeur (%.4f contre %.4f ; la neutralite exacte est verifiee au niveau source)", mNeutral, mOff);
+        bool all = true, differs = true;
+        for (int m = 1; m <= 6; ++m)
+        {
+            setP (w, "src1WarpMode", (float) m); setP (w, "src1WarpAmt", 0.8f);
+            Out o = render (w, 57, 12); off (w);
+            all = all && o.rms > 0.005 && o.peak < 1.5; differs = differs && diff (base, o) > 0.02;
+        }
+        CHECK (all && differs, "WARP : 6 modes joues via le processeur, sains et audibles");
+    }
+
     std::printf (failures ? "\n%d ECHEC(S)\n" : "\nTOUS LES TESTS HEADLESS PASSENT\n", failures);
     return failures ? 1 : 0;
 }

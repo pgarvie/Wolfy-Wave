@@ -227,6 +227,7 @@ static void migrateState (juce::ValueTree& vt, int fromVersion)
 {
     // 1 -> 2 : ajout de srcNType (défaut VA = comportement de Monty) : rien à convertir.
     // 2 -> 3 : ajout des paramètres wavetable (valeurs par défaut) et des tables importées : rien à convertir.
+    // 3 -> 4 : ajout de srcNWarpMode / srcNWarpAmt (défaut OFF / 0 % = son inchangé) : rien à convertir.
     // (les prochaines étapes — M3 : table wavetable, M5 : matrice de modulation — s'ajoutent ici)
     juce::ignoreUnused (fromVersion);
     vt.setProperty ("stateVersion", kStateVersion, nullptr);

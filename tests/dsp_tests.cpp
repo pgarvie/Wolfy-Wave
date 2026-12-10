@@ -1011,7 +1011,7 @@ static void testSourceInterface()
     CHECK (wt.implemented && wt.numParams == 7 && wt.usesData && wt.pwmParam == -1, "registre : Wavetable implemente (7 parametres, bloc de donnees, PWM = mode de warp)");
     int reserved = 0; for (int t = (int) SourceType::Fm; t < kNumSourceTypes; ++t) reserved += sourceTypeInfo ((SourceType) t).implemented ? 0 : 1;
     CHECK (reserved == 4 && kNumSourceTypes == 6, "registre : FM / Sample / Additive / Physical reserves (%d)", reserved);
-    CHECK (countChoices (va.params[0].choices) == 6 && countChoices (wt.params[1].choices) == 4, "descripteurs : listes de choix (6 formes VA, 4 modes de warp)");
+    CHECK (countChoices (va.params[0].choices) == 6 && countChoices (wt.params[1].choices) == kNumWarpModes, "descripteurs : listes de choix (6 formes VA, %d modes de warp dont OFF)", kNumWarpModes);
     char buf[64];
     formatParamValue (va.params[0], 3.0f, buf, 64);   CHECK (std::strcmp (buf, "Square") == 0, "affichage : choix 3 = %s", buf);
     formatParamValue (va.params[1], 0.375f, buf, 64); CHECK (std::strcmp (buf, "38 %") == 0, "affichage : pourcentage = %s", buf);
@@ -1299,6 +1299,157 @@ static void testWavetable()
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+//  Livraison C : WARP (6 modes) + correction PolyBLEP de la remise de phase esclave
+// ---------------------------------------------------------------------------------------------
+// Part d'energie hors des multiples de la fondamentale fb (en cycles/echantillon) : mesure du repliement
+static double inharmonicRatio (const Buf& x, double fb)
+{
+    const size_t N = 32768; std::vector<std::complex<double>> a (N);
+    const size_t off = x.size() - N;
+    for (size_t i = 0; i < N; ++i) a[i] = (double) x[off + i] * (0.5 - 0.5 * std::cos (2 * kPiD * (double) i / (double) (N - 1)));
+    fft (a);
+    double tot = 0, inh = 0; const double b0 = fb * (double) N;
+    for (size_t k = 2; k < N / 2; ++k)
+    {
+        const double p = std::norm (a[k]); tot += p;
+        const double m = std::round ((double) k / b0);
+        if (m < 1 || std::abs ((double) k - m * b0) > 4.0) inh += p;
+    }
+    return inh / std::max (tot, 1e-30);
+}
+
+// Idem, mais pour un signal rendu a 2x la frequence d'echantillonnage (fb en cycles/echantillon a 2x) : seule la bande
+// utile [0, fs/2] est evaluee, comme apres le decimateur du moteur (suréchantillonnage x2)
+static double inharmonicRatioBand (const Buf& x, double fb)
+{
+    const size_t N = 65536; std::vector<std::complex<double>> a (N);
+    const size_t off = x.size() - N;
+    for (size_t i = 0; i < N; ++i) a[i] = (double) x[off + i] * (0.5 - 0.5 * std::cos (2 * kPiD * (double) i / (double) (N - 1)));
+    fft (a);
+    double tot = 0, inh = 0; const double b0 = fb * (double) N;
+    for (size_t k = 2; k < N / 4; ++k)
+    {
+        const double p = std::norm (a[k]); tot += p;
+        const double m = std::round ((double) k / b0);
+        if (m < 1 || std::abs ((double) k - m * b0) > 4.0) inh += p;
+    }
+    return inh / std::max (tot, 1e-30);
+}
+
+static void testWarp()
+{
+    std::puts ("\n== Livraison C : WARP (BEND+/BEND-/SYNC/PWM/MIRROR/FLIP) et SYNC esclave corrige ==");
+    // table synthetique : sinus pur (toutes les trames identiques)
+    std::vector<float> fr ((size_t) kWtFrames * kWtFrameSize);
+    for (int f = 0; f < kWtFrames; ++f) for (int i = 0; i < kWtFrameSize; ++i) fr[(size_t) f * kWtFrameSize + (size_t) i] = (float) (0.9 * std::sin (2 * kPiD * i / kWtFrameSize));
+    const auto sineTab = buildWaveTable ("SINE", fr);
+    SourceData sdSine; sdSine.wavetable.store (sineTab.get());
+    const WaveTable* rich = WavetableLibrary::instance().factory (0);      // SINE > SAW (position 1 : scie)
+    SourceData sdRich; sdRich.wavetable.store (rich);
+
+    auto run = [&] (const SourceData& sd, int mode, float amt, double incr, int N, float pos = 1.0f, float phaseDeg = 0.0f, float chr = 0.0f)
+    {
+        WavetableSource src; src.reset (0.0);
+        std::vector<double> inc ((size_t) N, incr); Buf out ((size_t) N);
+        SourceRenderIO io; io.n = N; io.incr = inc.data(); io.out = out.data(); io.data = &sd;
+        io.paramConst[WavetableParam::Position] = pos; io.paramConst[WavetableParam::Smooth] = 0.8f; io.paramConst[WavetableParam::Character] = chr;
+        io.paramConst[WavetableParam::Phase] = phaseDeg; io.paramConst[WavetableParam::WarpMode] = (float) mode; io.paramConst[WavetableParam::WarpAmt] = amt;
+        src.render (io); return out;
+    };
+
+    // -- neutralite : OFF ou WARP AMT = 0 -> sortie strictement identique
+    {
+        const Buf ref = run (sdRich, 0, 0.0f, 0.0123, 4096, 0.37f, 33.0f);
+        bool same = true;
+        for (int m = 0; m < kNumWarpModes; ++m) same = same && run (sdRich, m, 0.0f, 0.0123, 4096, 0.37f, 33.0f) == ref;
+        CHECK (same, "WARP AMT = 0 : sortie strictement identique pour les 7 modes");
+        CHECK (run (sdRich, 0, 0.8f, 0.0123, 4096, 0.37f, 33.0f) == ref, "WARP MODE = OFF : AMT sans effet");
+    }
+    // -- tous les modes : sortie finie, bornee, differente du neutre
+    {
+        const Buf ref = run (sdRich, 0, 0.0f, 0.0123, 8192, 0.6f);
+        bool ok = true, diff = true; double worst = 0;
+        for (int m = 1; m < kNumWarpModes; ++m)
+            for (float a : { 0.25f, 0.6f, 1.0f })
+            {
+                const Buf y = run (sdRich, m, a, 0.0123, 8192, 0.6f);
+                ok = ok && allFinite (y); worst = std::max (worst, peakAbs (y));
+                diff = diff && y != ref;
+            }
+        CHECK (ok && worst < 1.6, "6 modes x 3 quantites : finis, crete max %.2f", worst);
+        CHECK (diff, "6 modes : chacun modifie le signal");
+    }
+    // -- semantique sur le sinus (SR = frequence d'echantillonnage des tests)
+    {
+        const double f0 = 441.0, inc = f0 / SR; const int N = 16384;
+        const Buf base = run (sdSine, 0, 0.0f, inc, N);
+        CHECK (std::abs (peakFreq (base, 300, 600) - f0) < 2.0, "base : sinus a %.0f Hz", f0);
+        const Buf sy = run (sdSine, kWarpSync, 1.0f, inc, N);
+        CHECK (std::abs (peakFreq (sy, 3000, 4000) - 8 * f0) < 15.0, "SYNC 100 %% : rapport 8 (%.0f Hz attendu)", 8 * f0);
+        const Buf sy4 = run (sdSine, kWarpSync, 3.0f / 7.0f, inc, N);
+        CHECK (std::abs (peakFreq (sy4, 1500, 2000) - 4 * f0) < 8.0, "SYNC 43 %% : rapport 4 exact");
+        const Buf mi = run (sdSine, kWarpMirror, 1.0f, inc, N);
+        CHECK (toneDb (mi, 2 * f0) > toneDb (mi, f0) + 20.0, "MIRROR 100 %% : sinus redresse (2e harmonique %.0f dB > fondamentale %.0f dB)", toneDb (mi, 2 * f0), toneDb (mi, f0));
+        const Buf fl = run (sdSine, kWarpFlip, 1.0f, inc, N);
+        double dot = 0, nb = 0, nf = 0; for (size_t i = 0; i < base.size(); ++i) { dot += (double) base[i] * fl[i]; nb += (double) base[i] * base[i]; nf += (double) fl[i] * fl[i]; }
+        CHECK (dot / std::sqrt (nb * nf) < -0.99, "FLIP 100 %% : renversement horizontal du sinus = signal inverse (corr. %.3f)", dot / std::sqrt (nb * nf));
+        const Buf bp = run (sdSine, kWarpBendPlus, 1.0f, inc, N), bm = run (sdSine, kWarpBendMinus, 1.0f, inc, N);
+        CHECK (toneDb (bp, 2 * f0) > toneDb (base, 2 * f0) + 40.0 && toneDb (bm, 2 * f0) > toneDb (base, 2 * f0) + 40.0, "BEND +/- : creent des harmoniques (2f : %.0f / %.0f dB)", toneDb (bp, 2 * f0), toneDb (bm, 2 * f0));
+        const Buf pw = run (sdSine, kWarpPwm, 1.0f, inc, N);
+        CHECK (std::abs (peakFreq (pw, 300, 600) - f0) < 3.0 || toneDb (pw, f0) > toneDb (pw, 2 * f0), "PWM : la periode reste celle de la note");
+        bool per = true; for (int m = 1; m < kNumWarpModes; ++m) per = per && std::abs (peakFreq (run (sdRich, m, 0.7f, inc, N), 100, 1000) - f0) < 4.0 + (m == kWarpSync ? 1e9 : 0.0);
+        CHECK (per, "modes de phase/mix : le cycle garde la hauteur de la note (hors SYNC)");
+    }
+    // -- anti-repliement du WARP (table riche, note aigue, frequence d'echantillonnage non multiple)
+    {
+        const double inc = 0.0437;          // ~ 1927 Hz ; fs/f non entier
+        std::printf ("       part inharmonique (repliement), note %.0f Hz :\n", inc * SR);
+        double worst = 0;
+        for (int m = 1; m < kNumWarpModes; ++m)
+        {
+            const double r = inharmonicRatio (run (sdRich, m, 1.0f, inc, 40000), inc);
+            worst = std::max (worst, r);
+            std::printf ("         mode %d : %.1f dB\n", m, db (std::sqrt (r)));
+        }
+        std::printf ("       idem apres decimation x2 ideale (comme dans le moteur) :\n");
+        double worst2 = 0;
+        for (int m = 1; m < kNumWarpModes; ++m)
+        {
+            const double r = inharmonicRatioBand (run (sdRich, m, 1.0f, inc / 2, 140000), inc / 2);
+            worst2 = std::max (worst2, r);
+            std::printf ("         mode %d : %.1f dB\n", m, db (std::sqrt (r)));
+        }
+        const double r0 = inharmonicRatio (run (sdRich, 0, 0.0f, inc, 40000), inc);
+        CHECK (worst2 < 1e-4, "WARP 100 %% (note 2 kHz, apres decimation x2 du moteur) : repliement < -40 dB dans les 6 modes (pire %.1f dB ; sans WARP %.1f dB)", db (std::sqrt (worst2)), db (std::sqrt (r0)));
+        (void) worst;
+    }
+    // -- SYNC esclave : correction PolyBLEP de la remise de phase
+    {
+        const double incM = 0.01371, incS = 0.0301;          // maitre ~ 605 Hz, esclave 2,2x
+        const int N = 40000;
+        auto sync = [&] (bool corr, float chr)
+        {
+            WavetableSource src; src.reset (0.0); src.syncCorrection = corr;
+            std::vector<double> inc ((size_t) N, incS), frac ((size_t) N, 0.0); std::vector<uint8_t> sy ((size_t) N, 0); Buf out ((size_t) N);
+            double pm = 0.0;
+            for (int i = 1; i < N; ++i) { pm += incM; if (pm >= 1.0) { pm -= 1.0; sy[(size_t) i] = 1; frac[(size_t) i] = pm / incM; } }
+            SourceRenderIO io; io.n = N; io.incr = inc.data(); io.out = out.data(); io.data = &sdRich; io.syncIn = sy.data(); io.syncFrac = frac.data();
+            io.paramConst[WavetableParam::Position] = 1.0f; io.paramConst[WavetableParam::Smooth] = 0.8f; io.paramConst[WavetableParam::Character] = chr;
+            src.render (io); return out;
+        };
+        const Buf naive = sync (false, 0.0f), fixedY = sync (true, 0.0f);
+        const double rn = inharmonicRatio (naive, incM), rc = inharmonicRatio (fixedY, incM);
+        CHECK (allFinite (fixedY) && peakAbs (fixedY) < 1.6, "SYNC esclave corrige : fini, crete %.2f", peakAbs (fixedY));
+        std::printf ("       repliement SYNC esclave : brut %.1f dB -> corrige %.1f dB\n", db (std::sqrt (rn)), db (std::sqrt (rc)));
+        CHECK (rc < rn * 0.5, "SYNC esclave : la correction PolyBLEP reduit le repliement d'au moins 3 dB (%.1f dB)", db (std::sqrt (rn)) - db (std::sqrt (rc)));
+        // la correction ne change pas la hauteur ni le niveau
+        CHECK (std::abs (rms (fixedY) - rms (naive)) < 0.05 * rms (naive), "SYNC esclave : niveau RMS conserve (%.3f vs %.3f)", rms (fixedY), rms (naive));
+        CHECK (sync (true, 1.0f) == sync (false, 1.0f), "SYNC esclave en mode PPG : aucune correction (crenelage voulu)");
+    }
+}
+
 static void testFuzz()
 {
     std::puts ("\n== Fuzzing (paramètres et notes aléatoires) ==");
@@ -1374,6 +1525,7 @@ int main()
     testMontyBank(); testMontySyncRing(); testMontyPwm(); testMontyXmod(); testMontyTransposeAndModes(); testMontyAutoDamp(); testMontyEffects();
     testSourceInterface();
     testWavetable();
+    testWarp();
     testFuzz(); benchCpu();
     std::printf ("\n%s (%d échec(s))\n", failures ? "ÉCHECS" : "TOUS LES TESTS PASSENT", failures);
     return failures ? 1 : 0;

@@ -66,6 +66,8 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
             wtPos[o]     = &make<Knob> (s, ParamID::srcPosition[o], "POSITION");
             wtPhase[o]   = &make<Knob> (s, ParamID::srcPhase[o], "PHASE");
             wtSmooth[o]  = &make<Knob> (s, ParamID::srcSmooth[o], "SMOOTH");
+            warpMode[o]  = &make<LcdChoice> (s, ParamID::srcWarpMode[o]);
+            warpAmt[o]   = &make<Knob> (s, ParamID::srcWarpAmt[o], "WARP AMT");
             wtChar[o]    = &make<RadioGrid> (s, ParamID::srcCharacter[o], juce::StringArray { "SMOOTH", "PPG" },
                                              std::vector<juce::Point<int>> { { 0, 0 }, { 0, 22 } }, 92);
         }
@@ -257,6 +259,7 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
             const bool s = (o == sel), wt = srcType (o) == 1;
             typeBox[o]->setVisible (s);
             tableBox[o]->setVisible (s && wt);
+            warpMode[o]->setVisible (s && wt); warpAmt[o]->setVisible (s && wt);
             wtPos[o]->setVisible (s && wt); wtPhase[o]->setVisible (s && wt); wtSmooth[o]->setVisible (s && wt); wtChar[o]->setVisible (s && wt);
             wave[o]->setVisible (s && ! wt); shape[o]->setVisible (s && ! wt); pwm[o]->setVisible (s && ! wt);
             range[o]->setVisible (s); level[o]->setVisible (s); on[o]->setVisible (s);
@@ -301,9 +304,10 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
         {
             typeBox[o]->setBounds (259, Y (168), 112, 22);
             tableBox[o]->setBounds (412, Y (168), 200, 22);
-            wtPos[o]->place (660, Y (236), 48, 100);   wtPhase[o]->place (775, Y (236), 48, 100);
-            wtSmooth[o]->place (660, Y (330), 48, 100);
-            wtChar[o]->setBounds (735, Y (322), 92, 44);
+            warpMode[o]->setBounds (618, Y (210), 209, 22);
+            wtPos[o]->place (655, Y (270), 44, 80);  warpAmt[o]->place (725, Y (270), 44, 80);  wtPhase[o]->place (795, Y (270), 44, 80);
+            wtSmooth[o]->place (655, Y (346), 44, 80);
+            wtChar[o]->setBounds (712, Y (332), 100, 44);
             wave[o]->setBounds (259, Y (222), 66, 44);
             shape[o]->place (375, Y (252), 54, 90);
             pwm[o]->setBounds (259, Y (282), 70, 14);
@@ -485,7 +489,8 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
                 const int ti = tableIndex();
                 const juce::String cnt = ti < plexis::kNumFactoryTables ? juce::String (ti + 1).paddedLeft ('0', 2) + " / " + juce::String (plexis::kNumFactoryTables) : juce::String ("USER");
                 ctext (g, cnt, 678, 179, 60, 12.0f, accentText, true, 0.04f);
-                text (g, "CHARACTER", 735, 300, 92, 16, 10.5f, textDim, juce::Justification::centredLeft, true, 0.04f);
+                text (g, "WARP MODE", 618, 192, 100, 14, 10.5f, textDim, juce::Justification::centredLeft, true, 0.04f);
+                text (g, "CHARACTER", 712, 314, 100, 14, 10.5f, textDim, juce::Justification::centredLeft, true, 0.04f);
             }
             else
             {
@@ -581,7 +586,8 @@ struct WolfyWaveEditor::Content : public juce::Component, private juce::Timer
     SourceTabs tabs; WavetableView view; ActionButton importBtn { "IMPORT WAV" };
     ChevronButton tPrev { true }, tNext { false };
     LcdChoice *typeBox[4] {}, *tableBox[4] {};
-    Knob *wtPos[4] {}, *wtPhase[4] {}, *wtSmooth[4] {};
+    Knob *wtPos[4] {}, *wtPhase[4] {}, *wtSmooth[4] {}, *warpAmt[4] {};
+    LcdChoice* warpMode[4] {};
     RadioGrid* wtChar[4] {};
     std::unique_ptr<juce::FileChooser> chooser;
     int sel = 0, lastType[4] { -1, -1, -1, -1 }, lastTableIdx = -1, lastWave = -1;
